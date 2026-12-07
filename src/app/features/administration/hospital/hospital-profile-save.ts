@@ -1,7 +1,7 @@
 import type { HospitalProfile } from './hospital-management.models';
 
-export type HospitalSaveSection = 'profile' | 'branding' | 'settings';
-const profileFields = ['hospitalCode', 'hospitalName', 'legalName', 'shortName', 'websiteUrl', 'establishedDate', 'primaryLanguageCode', 'timeZoneCode', 'currencyCode', 'address', 'contact', 'license', 'gst', 'subscription'] as const;
+export type HospitalSaveSection = 'profile' | 'branding' | 'settings' | 'subscription';
+const profileFields = ['hospitalCode', 'hospitalName', 'legalName', 'shortName', 'websiteUrl', 'establishedDate', 'primaryLanguageCode', 'timeZoneCode', 'currencyCode', 'address', 'contact', 'license', 'gst'] as const;
 
 /** Apply only the saved section, preserving unrelated drafts and edits made in flight. */
 export function mergeHospitalSave(current: HospitalProfile, submitted: HospitalProfile, saved: HospitalProfile, section: HospitalSaveSection): HospitalProfile {
@@ -26,7 +26,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function hasHospitalDraft(current: HospitalProfile | null, saved: HospitalProfile | null): boolean {
-  return !!current && !!saved && [...profileFields, 'branding', 'settings'].some(field =>
-    JSON.stringify(current[field as keyof HospitalProfile]) !== JSON.stringify(saved[field as keyof HospitalProfile]));
+export function hasHospitalDraft(current: HospitalProfile | null, saved: HospitalProfile | null, section?: HospitalSaveSection): boolean {
+  const fields = section === 'profile' ? profileFields : section ? [section] as const : [...profileFields, 'branding', 'settings', 'subscription'] as const;
+  return !!current && !!saved && fields.some(field => JSON.stringify(current[field]) !== JSON.stringify(saved[field]));
 }

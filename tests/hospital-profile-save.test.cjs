@@ -41,3 +41,17 @@ test('draft indicator ignores server metadata but detects unsaved sections',()=>
 test('draft indicator is clear until a profile has loaded',()=>{
  assert.equal(context.exports.hasHospitalDraft(null,null),false);
 });
+
+test('subscription saves preserve the profile draft and only clear their own changes', () => {
+  const current = profile();
+  const baseline = profile();
+  current.hospitalName = 'Unsaved hospital name';
+  current.subscription.planCode = 'NEW';
+  const saved = { ...baseline, subscription: { planCode: 'NEW' }, rowVersion: '2' };
+  const merged = mergeHospitalSave(current, structuredClone(current), saved, 'subscription');
+
+  assert.equal(merged.rowVersion, '2');
+  assert.equal(merged.hospitalName, 'Unsaved hospital name');
+  assert.equal(context.exports.hasHospitalDraft(merged, saved, 'profile'), true);
+  assert.equal(context.exports.hasHospitalDraft(merged, saved, 'subscription'), false);
+});

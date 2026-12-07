@@ -1,3 +1,4 @@
+import { CdkMenuModule } from '@angular/cdk/menu';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -33,19 +34,18 @@ const defaultResetPassword = 'Reset@123';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, FormsModule, AcDropdownComponent, AcAdminDrawerComponent, AcPaginationComponent, AcGridLoaderComponent],
+  imports: [CommonModule, CdkMenuModule, FormsModule, AcDropdownComponent, AcAdminDrawerComponent, AcPaginationComponent, AcGridLoaderComponent],
   template: `
     <section class="user-page ac-workspace">
       <header class="page-head ac-workspace-head">
         <div>
-          <h1 class="ac-page-title">{{ t('Administration.UserManagement.Title') }}</h1>
-          <p>{{ t('Administration.UserManagement.Subtitle') }}</p>
+          <h1 class="ac-page-title">Users</h1>
         </div>
         <div class="page-actions">
           @if (can(permissions.create)) {
             <button class="ac-btn ac-btn-primary" type="button" (click)="startCreate()">
               <span class="material-symbols-rounded">person_add</span>
-              {{ t('Administration.UserManagement.Actions.New') }}
+              Add user
             </button>
           }
           @if (can(permissions.export)) {
@@ -63,10 +63,6 @@ const defaultResetPassword = 'Reset@123';
           <input name="searchText" [(ngModel)]="searchText" (keyup.enter)="loadUsers(1)" />
         </label>
         <label>
-          <span>{{ t('Administration.UserManagement.Filter.Role') }}</span>
-          <ac-dropdown name="roleCode" [(ngModel)]="roleCode" [options]="roleFilterOptions()" (selectionChange)="loadUsers(1)" />
-        </label>
-        <label>
           <span>{{ t('Administration.UserManagement.Filter.Status') }}</span>
           <ac-dropdown name="status" [(ngModel)]="statusFilter" [options]="statusOptions()" (selectionChange)="loadUsers(1)" />
         </label>
@@ -74,29 +70,38 @@ const defaultResetPassword = 'Reset@123';
           <span>{{ t('Administration.UserManagement.Columns.Branch') }}</span>
           <ac-dropdown name="branchFilter" [(ngModel)]="branchFilter" [options]="branchOptions(true)" (selectionChange)="loadUsers(1)" />
         </label>
-        <label>
-          <span>{{ t('Administration.UserManagement.Columns.Department') }}</span>
-          <ac-dropdown name="departmentFilter" [(ngModel)]="departmentFilter" [options]="departmentFilterOptions()" (selectionChange)="loadUsers(1)" />
-        </label>
-        <button class="icon-btn" type="button" (click)="loadUsers(1)" [attr.title]="t('Common.Actions.Updating')">
+        <button class="icon-btn" type="button" (click)="loadUsers(1)" aria-label="Search users">
           <span class="material-symbols-rounded">search</span>
         </button>
       </section>
+
+      <details class="secondary-filters">
+        <summary>More filters</summary>
+        <div class="toolbar">
+          <label>
+            <span>{{ t('Administration.UserManagement.Filter.Role') }}</span>
+            <ac-dropdown name="roleCode" [(ngModel)]="roleCode" [options]="roleFilterOptions()" (selectionChange)="loadUsers(1)" />
+          </label>
+          <label>
+            <span>{{ t('Administration.UserManagement.Columns.Department') }}</span>
+            <ac-dropdown name="departmentFilter" [(ngModel)]="departmentFilter" [options]="departmentFilterOptions()" (selectionChange)="loadUsers(1)" />
+          </label>
+        </div>
+      </details>
 
       @if (initialLoading() || loading()) {
         <ac-grid-loader title="Loading users..." message="Preparing administration user records." />
       }
 
       <section class="content-grid ac-admin-layout table-card" [class.drawer-open]="editorOpen()">
-        <div class="table-wrap">
+        <div class="table-wrap" role="region" aria-label="Users" tabindex="0">
           <table class="ac-table">
             <thead>
               <tr>
                 <th>{{ t('Administration.UserManagement.Columns.Name') }}</th>
-                <th>{{ t('Administration.UserManagement.Columns.Email') }}</th>
                 <th>{{ t('Administration.UserManagement.Columns.Roles') }}</th>
                 <th>{{ t('Administration.UserManagement.Columns.Status') }}</th>
-                <th>{{ t('Administration.UserManagement.Columns.LastLogin') }}</th>
+                <th>{{ t('Administration.UserManagement.Columns.Branch') }}</th>
                 <th>{{ t('Administration.UserManagement.Columns.Actions') }}</th>
               </tr>
             </thead>
@@ -106,15 +111,13 @@ const defaultResetPassword = 'Reset@123';
                   <td>
                     <button class="user-link" type="button" (click)="selectUser(user)">
                       <strong>{{ user.fullName }}</strong>
-                      <span>{{ user.mobileNo || '-' }}</span>
-                      <span>{{ user.branchNameKey || user.branchCode || 'No branch assigned' }}{{ user.departmentNameKey ? ' · ' + user.departmentNameKey : '' }}</span>
+                      <span>{{ user.email }}</span>
                     </button>
                   </td>
-                  <td>{{ user.email }}</td>
                   <td>
                     <div class="role-list">
                       @for (role of user.roleCodes; track role) {
-                        <span>{{ role }}</span>
+                        <span>{{ roleName(role) }}</span>
                       }
                     </div>
                   </td>
@@ -123,7 +126,10 @@ const defaultResetPassword = 'Reset@123';
                       {{ statusLabel(user) }}
                     </span>
                   </td>
-                  <td>{{ user.lastLoginDate ? (user.lastLoginDate | date:'short') : '-' }}</td>
+                  <td>
+                    {{ user.branchNameKey || user.branchCode || 'Not assigned' }}
+                    @if (user.departmentNameKey) { <small class="user-detail">{{ user.departmentNameKey }}</small> }
+                  </td>
                   <td>
                     <div class="row-actions">
                       @if (can(permissions.edit)) {
@@ -131,37 +137,39 @@ const defaultResetPassword = 'Reset@123';
                           <span class="material-symbols-rounded">edit</span>
                         </button>
                       }
-                      @if (can(permissions.activate)) {
-                        <button class="icon-btn" type="button" (click)="toggleStatus(user)" [attr.title]="t(user.isActive ? 'Administration.UserManagement.Actions.Deactivate' : 'Administration.UserManagement.Actions.Activate')">
-                          <span class="material-symbols-rounded">{{ user.isActive ? 'block' : 'check_circle' }}</span>
-                        </button>
-                      }
-                      @if (can(permissions.unlock) && isLocked(user)) {
-                        <button class="icon-btn" type="button" (click)="unlock(user)" [attr.title]="t('Administration.UserManagement.Actions.Unlock')">
-                          <span class="material-symbols-rounded">lock_open</span>
-                        </button>
-                      }
-                      @if (can(permissions.resetPassword)) {
-                        <button class="icon-btn" type="button" (click)="resetPassword(user)" [attr.title]="t('Administration.UserManagement.Actions.ResetPassword')">
-                          <span class="material-symbols-rounded">key</span>
-                        </button>
-                      }
-                      @if (can(permissions.viewAudit)) {
-                        <button class="icon-btn" type="button" (click)="loadAudit(user)" [attr.title]="t('Administration.UserManagement.Actions.ViewAudit')">
-                          <span class="material-symbols-rounded">history</span>
-                        </button>
-                      }
-                      @if (can(permissions.delete)) {
-                        <button class="icon-btn danger" type="button" (click)="deleteUser(user)" [disabled]="!!deletingUserGuid()" [attr.title]="t('Administration.UserManagement.Actions.Delete')">
-                          <span class="material-symbols-rounded">{{ deletingUserGuid() === user.userGuid ? 'hourglass_top' : 'delete' }}</span>
-                        </button>
+                      @if (can(permissions.activate) || (can(permissions.unlock) && isLocked(user)) || can(permissions.resetPassword) || can(permissions.viewAudit) || can(permissions.delete)) {
+                        <button class="icon-btn" type="button" [cdkMenuTriggerFor]="userActions" [attr.aria-label]="'More actions for ' + user.fullName"><span class="material-symbols-rounded" aria-hidden="true">more_horiz</span></button>
+                        <ng-template #userActions>
+                          <div cdkMenu class="user-actions-menu">
+                            @if (can(permissions.activate)) {
+                              <button cdkMenuItem class="ac-btn ac-btn-ghost" type="button" (click)="toggleStatus(user)"><span class="material-symbols-rounded" aria-hidden="true">{{ user.isActive ? 'block' : 'check_circle' }}</span>{{ t(user.isActive ? 'Administration.UserManagement.Actions.Deactivate' : 'Administration.UserManagement.Actions.Activate') }}
+                              </button>
+                            }
+                            @if (can(permissions.unlock) && isLocked(user)) {
+                              <button cdkMenuItem class="ac-btn ac-btn-ghost" type="button" (click)="unlock(user)"><span class="material-symbols-rounded" aria-hidden="true">lock_open</span>{{ t('Administration.UserManagement.Actions.Unlock') }}
+                              </button>
+                            }
+                            @if (can(permissions.resetPassword)) {
+                              <button cdkMenuItem class="ac-btn ac-btn-ghost" type="button" (click)="resetPassword(user)"><span class="material-symbols-rounded" aria-hidden="true">key</span>{{ t('Administration.UserManagement.Actions.ResetPassword') }}
+                              </button>
+                            }
+                            @if (can(permissions.viewAudit)) {
+                              <button cdkMenuItem class="ac-btn ac-btn-ghost" type="button" (click)="loadAudit(user)"><span class="material-symbols-rounded" aria-hidden="true">history</span>{{ t('Administration.UserManagement.Actions.ViewAudit') }}
+                              </button>
+                            }
+                            @if (can(permissions.delete)) {
+                              <button cdkMenuItem class="ac-btn ac-btn-ghost" type="button" (click)="deleteUser(user)" [disabled]="!!deletingUserGuid()"><span class="material-symbols-rounded" aria-hidden="true">{{ deletingUserGuid() === user.userGuid ? 'hourglass_top' : 'delete' }}</span>{{ t('Administration.UserManagement.Actions.Delete') }}
+                              </button>
+                            }
+                          </div>
+                        </ng-template>
                       }
                     </div>
                   </td>
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="6" class="empty">{{ t('Administration.UserManagement.Empty') }}</td>
+                  <td colspan="5" class="empty">{{ t('Administration.UserManagement.Empty') }}</td>
                 </tr>
               }
             </tbody>
@@ -185,6 +193,9 @@ const defaultResetPassword = 'Reset@123';
           [title]="form.fullName || t(editingUserGuid() ? 'Administration.UserManagement.Form.EditTitle' : 'Administration.UserManagement.Form.CreateTitle')"
           (closed)="closeEditor()">
             <span drawer-summary class="ac-admin-pill"><span class="material-symbols-rounded">mail</span>{{ form.email || 'New account' }}</span>
+            @if (selectedUser()?.lastLoginDate; as lastLogin) {
+              <span drawer-summary class="ac-admin-pill">Last sign-in: {{ lastLogin | date:'short' }}</span>
+            }
             <span drawer-summary class="ac-admin-pill"><span class="material-symbols-rounded">badge</span>{{ form.roleCodes.length || 0 }} roles</span>
             @if (form.isEmailVerified) {
               <span drawer-summary class="ac-admin-pill featured"><span class="material-symbols-rounded">verified</span>{{ t('Administration.UserManagement.Form.EmailVerified') }}</span>
@@ -289,6 +300,8 @@ const defaultResetPassword = 'Reset@123';
     .audit-panel h2 { margin: 0; font-size: 16px; }
     .audit-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--ac-border); font-size: 13px; }
     .toolbar label { min-width: 0; }
+    .secondary-filters summary { width: fit-content; min-height: 44px; padding: 12px 0; cursor: pointer; color: var(--ac-text-2); }
+    .secondary-filters .toolbar { margin-top: 8px; }
     .toolbar label span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     label { display: flex; flex-direction: column; gap: 6px; color: var(--ac-text-2); font-size: 12px; font-weight: 700; }
     input, select { height: 38px; border: 1px solid var(--ac-border); border-radius: 8px; padding: 0 10px; background: var(--ac-surface); color: var(--ac-text); font: inherit; }
@@ -309,6 +322,10 @@ const defaultResetPassword = 'Reset@123';
     .status.inactive { background: rgba(100,116,139,.12); color: var(--ac-muted); }
     .status.locked { background: rgba(220,38,38,.1); color: #b91c1c; }
     .row-actions { gap: 8px; align-items: center; }
+    .user-detail { display: block; color: var(--ac-muted); }
+    .user-actions-menu { display: grid; min-width: 180px; padding: 4px; border: 1px solid var(--ac-border); border-radius: 8px; background: var(--ac-surface); box-shadow: var(--ac-sh-sm); }
+    .user-actions-menu button { justify-content: flex-start; min-height: 44px; }
+    @media (max-width: 767px) { .row-actions .icon-btn { min-width: 44px; min-height: 44px; } }
     .row-actions .icon-btn { width: 30px; height: 30px; border-radius: 7px; }
     .icon-btn { width: 34px; height: 34px; border: 1px solid var(--ac-border); border-radius: 8px; background: var(--ac-surface); color: var(--ac-text-2); cursor: pointer; display: inline-grid; place-items: center; }
     .icon-btn .material-symbols-rounded, .ac-btn .material-symbols-rounded { font-size: 17px; }
@@ -375,6 +392,7 @@ export class UserListPageComponent implements OnInit {
   protected form: UserFormModel = emptyForm();
   private formBaseline = serializeUserForm(this.form);
   private branchReloadReady = false;
+  private referenceDataRequest?: Promise<void>;
   private lastBranchCode: string | null = null;
   private readonly branchReloadEffect = effect(() => {
     const branchCode = this.branchContext.selectedBranchCode();
@@ -392,7 +410,8 @@ export class UserListPageComponent implements OnInit {
   async ngOnInit(): Promise<void> {
     this.initialLoading.set(true);
     try {
-      await Promise.all([this.loadRoles(), this.loadReferenceData(), this.branchContext.loadBranches(), this.loadDepartments()]);
+      void Promise.allSettled([this.loadRoles(), this.loadDepartments()]);
+      await this.branchContext.loadBranches();
       this.lastBranchCode = this.branchContext.selectedBranchCode();
       this.branchReloadReady = true;
       await this.loadUsers();
@@ -414,6 +433,11 @@ export class UserListPageComponent implements OnInit {
       { label: this.t('Administration.UserManagement.Filter.AllRoles'), value: '' },
       ...this.roles().map(role => ({ label: this.t(role.roleNameKey), value: role.roleCode }))
     ];
+  }
+
+  protected roleName(roleCode: string): string {
+    const role = this.roles().find(item => item.roleCode === roleCode);
+    return role ? this.t(role.roleNameKey) : roleCode.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
   }
 
   protected branchOptions(includeAll = false) {
@@ -497,11 +521,19 @@ export class UserListPageComponent implements OnInit {
     }
   }
 
-  protected async loadReferenceData(): Promise<void> {
+  private loadEditorOptions(): void {
+    this.referenceDataRequest ??= this.loadReferenceData().catch(() => {
+      this.referenceDataRequest = undefined;
+    });
+  }
+
+  private async loadReferenceData(): Promise<void> {
     const response = await this.service.getReferenceData();
     if (response.success && response.data) {
       this.languages.set(response.data.languages);
       this.timeZones.set(response.data.timeZones);
+    } else {
+      this.referenceDataRequest = undefined;
     }
   }
 
@@ -526,6 +558,7 @@ export class UserListPageComponent implements OnInit {
     this.formBaseline = serializeUserForm(this.form);
     this.errorKey.set(null);
     this.editorOpen.set(true);
+    this.loadEditorOptions();
   }
 
   protected startEdit(user: ManagedUser): void {
@@ -551,6 +584,7 @@ export class UserListPageComponent implements OnInit {
     this.formBaseline = serializeUserForm(this.form);
     this.errorKey.set(null);
     this.editorOpen.set(true);
+    this.loadEditorOptions();
   }
 
   protected clearForm(): void {

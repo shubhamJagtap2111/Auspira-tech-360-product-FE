@@ -30,8 +30,7 @@ interface PermissionGroupView {
     <section class="rbac-page ac-workspace">
       <header class="page-head ac-workspace-head">
         <div>
-          <h1 class="ac-page-title">{{ t('Administration.Rbac.Roles.Title') }}</h1>
-          <p>{{ t('Administration.Rbac.Roles.Subtitle') }}</p>
+          <h1 class="ac-page-title">Roles &amp; permissions</h1>
         </div>
         <div class="page-actions"><ac-kpi-toggle />
           @if (can(permissions.create)) {
@@ -92,7 +91,7 @@ interface PermissionGroupView {
       }
 
       <section class="content-grid ac-admin-layout table-card" [class.drawer-open]="editorOpen()">
-        <div class="table-wrap">
+        <div class="table-wrap" role="region" aria-label="Roles" tabindex="0">
           <table class="ac-table">
             <thead>
               <tr>
@@ -178,6 +177,11 @@ interface PermissionGroupView {
                 <div class="ac-admin-section-title"><span class="material-symbols-rounded">rule</span><h3>{{ t('Administration.Rbac.Actions.AssignPermissions') }}</h3></div>
                 <p class="ac-admin-help">Choose the actions this role may perform. Branch assignments control which records staff can access.</p>
                 <label><span>Find a module or action</span><input name="permissionSearch" [(ngModel)]="permissionSearch" placeholder="e.g. OPD, billing, view" /></label>
+                @if (catalogLoading()) {
+                  <p role="status">Loading permissions…</p>
+                } @else if (catalogError()) {
+                  <p role="alert">Permissions couldn’t load. <button class="ac-btn ac-btn-secondary" type="button" (click)="loadCatalog()">Retry</button></p>
+                } @else {
                 <div class="permission-groups" role="group" [attr.aria-label]="t('Administration.Rbac.Actions.AssignPermissions')">
                   @for (group of permissionGroups(); track group.pageKey) {
                     <section class="permission-group">
@@ -187,7 +191,7 @@ interface PermissionGroupView {
                       </header>
                       @for (item of group.items; track item.permissionCode) {
                         <label class="permission-row">
-                          <input type="checkbox" [name]="'perm_' + item.permissionCode" [checked]="hasPermission(item.permissionCode)" (change)="togglePermission(item.permissionCode)" />
+                          <input type="checkbox" [name]="'perm_' + item.permissionCode" [checked]="hasPermission(item.permissionCode)" [disabled]="!canChangePermissions()" (change)="togglePermission(item.permissionCode)" />
                           <span>
                             <strong>{{ group.pageName }}</strong>
                             <small>{{ permissionActionLabel(item) }}</small>
@@ -199,6 +203,10 @@ interface PermissionGroupView {
                     <p class="empty compact">{{ t('Administration.Rbac.Empty.Matrix') }}</p>
                   }
                 </div>
+                }
+                @if (canChangePermissions()) {
+                  <p class="ac-admin-help" role="status">{{ permissionChangeSummary() }}</p>
+                }
               </section>
             </form>
           </div>
@@ -318,6 +326,9 @@ export class RoleManagementPageComponent implements OnInit {
   protected parentRoleCode = '';
   protected readonly roles = signal<RoleDto[]>([]);
   protected readonly catalog = signal<PermissionCatalogItem[]>([]);
+  protected readonly catalogLoading = signal(false);
+  protected readonly catalogError = signal(false);
+  private catalogLoaded = false;
   protected readonly initialLoading = signal(true);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
@@ -333,7 +344,7 @@ export class RoleManagementPageComponent implements OnInit {
   async ngOnInit(): Promise<void> {
     this.initialLoading.set(true);
     try {
-      await Promise.all([this.loadRoles(), this.loadCatalog()]);
+      await this.loadRoles();
     } finally {
       this.initialLoading.set(false);
     }
@@ -407,6 +418,7 @@ export class RoleManagementPageComponent implements OnInit {
     this.errorKey.set(null);
     this.permissionSearch = '';
     this.editorOpen.set(true);
+    void this.loadCatalog();
   }
 
   protected async loadRoles(): Promise<void> {
@@ -425,10 +437,29 @@ export class RoleManagementPageComponent implements OnInit {
   }
 
   protected async loadCatalog(): Promise<void> {
-    const response = await this.service.getPermissionCatalog();
-    if (response.success && response.data) {
-      this.catalog.set(response.data);
+    if (this.catalogLoaded || this.catalogLoading()) return;
+    this.catalogLoading.set(true);
+    this.catalogError.set(false);
+    try {
+      const response = await this.service.getPermissionCatalog();
+      if (response.success && response.data) {
+        this.catalog.set(response.data);
+        this.catalogLoaded = true;
+      } else {
+        this.catalogError.set(true);
+      }
+    } catch {
+      this.catalogError.set(true);
+    } finally {
+      this.catalogLoading.set(false);
     }
+  }
+
+  protected permissionChangeSummary(): string {
+    const current = this.form.permissionCodes;
+    const added = current.filter(code => !this.originalPermissionCodes.includes(code)).length;
+    const removed = this.originalPermissionCodes.filter(code => !current.includes(code)).length;
+    return added || removed ? 'Permissions: ' + added + ' added, ' + removed + ' removed' : '';
   }
 
   protected async startEdit(role: RoleDto): Promise<void> {
@@ -448,6 +479,7 @@ export class RoleManagementPageComponent implements OnInit {
     this.originalPermissionCodes = [...detail.permissionCodes].sort();
     this.errorKey.set(null);
     this.editorOpen.set(true);
+    void this.loadCatalog();
   }
 
   protected closeEditor(): void {
@@ -466,9 +498,14 @@ export class RoleManagementPageComponent implements OnInit {
   }
 
   protected togglePermission(permissionCode: string): void {
+    if (!this.canChangePermissions()) return;
     this.form.permissionCodes = this.hasPermission(permissionCode)
       ? this.form.permissionCodes.filter(code => code !== permissionCode)
       : [...this.form.permissionCodes, permissionCode].sort();
+  }
+
+  protected canChangePermissions(): boolean {
+    return this.can(this.form.rowVersion ? permissions.assign : permissions.create);
   }
 
   protected async saveRole(): Promise<void> {
@@ -505,7 +542,6 @@ export class RoleManagementPageComponent implements OnInit {
 
       this.toast.success(this.t(isUpdate ? 'Administration.Rbac.Messages.RoleUpdated' : 'Administration.Rbac.Messages.RoleCreated'));
       await this.loadRoles();
-      await this.startEdit(savedRole);
       this.editorOpen.set(false);
     } finally {
       this.saving.set(false);
@@ -529,6 +565,7 @@ export class RoleManagementPageComponent implements OnInit {
     this.originalPermissionCodes = [...detail.permissionCodes].sort();
     this.errorKey.set(null);
     this.editorOpen.set(true);
+    void this.loadCatalog();
   }
 
   private applySaveResponse(response: { success: boolean; message: string; data: RoleDto | null }): response is { success: true; message: string; data: RoleDto } {

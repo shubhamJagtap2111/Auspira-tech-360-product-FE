@@ -2250,8 +2250,8 @@ export class AppShellComponent implements OnInit {
     {
       label: 'Administration',
       items: [
-        { path: '/administration/hospital', label: 'Hospital Management', icon: 'local_hospital', requiredPermission: 'Administration.Hospital.View', hospitalAdminOnly: true },
-        { path: '/administration/users', label: 'User Management', icon: 'manage_accounts', requiredPermission: 'Administration.UserManagement.View', hospitalAdminOnly: true },
+        { path: '/administration/hospital', label: 'Hospital profile', icon: 'local_hospital', requiredPermission: 'Administration.Hospital.View', hospitalAdminOnly: true },
+        { path: '/administration/users', label: 'Users', icon: 'manage_accounts', requiredPermission: 'Administration.UserManagement.View', hospitalAdminOnly: true },
         { path: '/administration/roles', label: 'Roles & Permissions', icon: 'admin_panel_settings', requiredPermission: 'Administration.Roles.View', hospitalAdminOnly: true },
         { path: '/administration/departments', label: 'Departments', icon: 'business', requiredPermission: 'Administration.Department.View', hospitalAdminOnly: true },
         { path: '/administration/branches', label: 'Branches', icon: 'account_tree', requiredPermission: 'Administration.Branch.View', hospitalAdminOnly: true }

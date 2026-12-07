@@ -31,13 +31,12 @@ const permissions = {
       <header class="page-head ac-workspace-head">
         <div>
           <h1 class="ac-page-title">{{ t('Administration.Branch.Title') }}</h1>
-          <p>{{ t('Administration.Branch.Subtitle') }}</p>
         </div>
-        <div class="page-actions"><ac-kpi-toggle /><a class="ac-btn ac-btn-secondary" routerLink="/appointments/booking" [queryParams]="{tab:'links'}">Booking QR for selected branch</a>
+        <div class="page-actions"><ac-kpi-toggle /><a class="ac-btn ac-btn-secondary" routerLink="/appointments/booking" [queryParams]="{tab:'links'}">Branch booking QR</a>
           @if (can(permissions.create)) {
             <button class="ac-btn ac-btn-primary" type="button" (click)="startCreate()">
               <span class="material-symbols-rounded">add</span>
-              {{ t('Administration.Branch.Actions.NewBranch') }}
+              Add branch
             </button>
           }
         </div>
@@ -83,11 +82,8 @@ const permissions = {
           <span>{{ t('Administration.UserManagement.Columns.Status') }}</span>
           <ac-dropdown name="statusFilter" [(ngModel)]="statusFilter" (ngModelChange)="applyBranchPage(1)" [options]="statusFilterOptions" />
         </label>
-        <button class="icon-btn" type="button" (click)="loadBranches(1)" [attr.title]="t('Common.Actions.Updating')">
-          <span class="material-symbols-rounded">search</span>
-        </button>
-        <button class="icon-btn" type="button" (click)="loadBranches(1)" [attr.title]="t('Administration.Rbac.Actions.Refresh')">
-          <span class="material-symbols-rounded">refresh</span>
+        <button class="icon-btn" type="button" (click)="loadBranches(1)" aria-label="Search branches">
+          <span class="material-symbols-rounded" aria-hidden="true">search</span>
         </button>
       </section>
 
@@ -96,7 +92,7 @@ const permissions = {
       }
 
       <section class="layout ac-admin-layout table-card" [class.drawer-open]="drawerOpen()">
-        <div class="table-wrap">
+        <div class="table-wrap" role="region" aria-label="Branches" tabindex="0">
           <table class="ac-table">
             <thead>
               <tr>
@@ -434,7 +430,6 @@ export class BranchManagementPageComponent implements OnInit {
     this.initialLoading.set(true);
     try {
       await this.loadBranches();
-      await this.branchContext.refresh();
     } finally {
       this.initialLoading.set(false);
     }
@@ -456,10 +451,14 @@ export class BranchManagementPageComponent implements OnInit {
     return branch.branchGuid ? this.can(permissions.edit) : this.can(permissions.create);
   }
 
+  private branchListRevision = 0;
+
   protected async loadBranches(pageNumber = this.pageNumber()): Promise<void> {
+    const revision = ++this.branchListRevision;
     this.loading.set(true);
     try {
-      const response = await this.service.search(this.searchText, true);
+      const response = await this.service.search(this.searchText.trim(), true);
+      if (revision !== this.branchListRevision) return;
       if (response.success && response.data) {
         this.allBranches.set(response.data);
         this.totalCount.set(response.data.length);
@@ -469,7 +468,7 @@ export class BranchManagementPageComponent implements OnInit {
 
       this.toast.error(this.t(response.message));
     } finally {
-      this.loading.set(false);
+      if (revision === this.branchListRevision) this.loading.set(false);
     }
   }
 
