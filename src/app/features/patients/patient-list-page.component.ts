@@ -53,7 +53,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
         <div class="search-field">
           <span class="material-symbols-rounded search-icon">search</span>
           <input class="toolbar-input" type="text" name="searchQuery" [(ngModel)]="searchQuery" (ngModelChange)="queueSearch()" (keyup.enter)="runSearchNow()"
-                 placeholder="Search by name, MRN, or mobile..." />
+                 placeholder="Search by name, PRN, or mobile..." />
           @if (searchQuery) {
             <button class="clear-btn" type="button" (click)="clearSearch()">
               <span class="material-symbols-rounded">close</span>
@@ -76,13 +76,13 @@ type PatientDatePickerMode = 'calendar' | 'years';
 
       <section class="ac-card table-card ac-admin-layout" [class.drawer-open]="drawerOpen()">
         @if (initialLoading()) {
-          <ac-grid-loader title="Loading patient registry..." message="Preparing MRNs, demographics, and patient records." />
+          <ac-grid-loader title="Loading patient registry..." message="Preparing patient registration records." />
         } @else if (patients().length > 0) {
           <div class="table-scroll">
             <table class="ac-table">
               <thead>
                 <tr>
-                  <th>MRN</th>
+                  <th>PRN</th>
                   <th>Patient</th>
                   <th>Mobile</th>
                   <th>Gender</th>
@@ -207,10 +207,12 @@ type PatientDatePickerMode = 'calendar' | 'years';
               [eyebrow]="drawerEyebrow()"
               [title]="drawerTitle(patientForm)"
               (closed)="closeDrawer()">
-              <span drawer-summary class="ac-admin-pill">
-                <span class="material-symbols-rounded">tag</span>
-                {{ patientForm.medicalRecordNo || 'Auto MRN' }}
-              </span>
+              @if (patientForm.patientGuid) {
+                <span drawer-summary class="ac-admin-pill">
+                  <span class="material-symbols-rounded" aria-hidden="true">tag</span>
+                  {{ patientForm.medicalRecordNo }}
+                </span>
+              }
               <span drawer-summary class="ac-admin-pill">
                 <span class="material-symbols-rounded">phone_iphone</span>
                 {{ displayMobile(patientForm) || 'Mobile pending' }}
@@ -233,10 +235,12 @@ type PatientDatePickerMode = 'calendar' | 'years';
                     <h3>Basic information</h3>
                   </div>
                   <div class="ac-admin-form-grid">
-                    <label>
-                      <span>MRN</span>
-                      <input name="medicalRecordNo" [(ngModel)]="patientForm.medicalRecordNo" readonly [disabled]="isViewMode()" placeholder="Auto generated" />
-                    </label>
+                    @if (patientForm.patientGuid) {
+                      <label>
+                        <span>PRN</span>
+                        <input name="medicalRecordNo" [value]="patientForm.medicalRecordNo" readonly />
+                      </label>
+                    }
                     <label>
                       <span>Status</span>
                       <ac-dropdown name="statusCode" [(ngModel)]="patientForm.statusCode" [disabled]="isViewMode()" [options]="patientStatusOptions" />
@@ -1146,22 +1150,14 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     }
   }
 
-  protected async startCreate(): Promise<void> {
-    const emptyPatient = createEmptyPatient();
+  protected startCreate(): void {
     this.duplicateMatches.set([]);
     this.duplicateOverride.set(false);
     this.patientFormSubmitted.set(false);
-    this.form.set(emptyPatient);
+    this.form.set(createEmptyPatient());
     this.drawerMode.set('create');
     this.drawerOpen.set(true);
 
-    const response = await this.service.nextMedicalRecordNo();
-    if (response.success && response.data) {
-      this.form.set({ ...emptyPatient, medicalRecordNo: response.data.medicalRecordNo });
-      return;
-    }
-
-    this.toast.warning('MRN preview unavailable', 'MRN will still be generated when the patient is saved.');
   }
 
   protected async openPatientProfile(patient: PatientSummary): Promise<void> {
@@ -1275,7 +1271,7 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
       this.upsertPatient(response.data, wasCreate);
       this.patientFormSubmitted.set(false);
       this.drawerOpen.set(false);
-      this.toast.success('Patient saved');
+      this.toast.success('Patient saved', wasCreate ? `PRN: ${response.data.medicalRecordNo}` : undefined);
     } finally {
       this.saving.set(false);
     }
@@ -1511,7 +1507,7 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
 
   protected exportCsv(): void {
     const rows = [
-      ['MRN', 'First Name', 'Middle Name', 'Last Name', 'Mobile', 'Email', 'Address', 'City', 'State', 'Country', 'Pincode', 'Emergency Contact', 'Emergency Relationship', 'Emergency Mobile', 'Gender', 'Date of Birth', 'Blood Group', 'National ID', 'Insurance Provider', 'Insurance Number', 'Registration Date', 'Last Visit', 'Status'],
+      ['PRN', 'First Name', 'Middle Name', 'Last Name', 'Mobile', 'Email', 'Address', 'City', 'State', 'Country', 'Pincode', 'Emergency Contact', 'Emergency Relationship', 'Emergency Mobile', 'Gender', 'Date of Birth', 'Blood Group', 'National ID', 'Insurance Provider', 'Insurance Number', 'Registration Date', 'Last Visit', 'Status'],
       ...this.patients().map(patient => [
         patient.medicalRecordNo,
         patient.firstName,

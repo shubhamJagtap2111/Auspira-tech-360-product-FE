@@ -3,16 +3,12 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { BranchContextService } from '../../core/context/branch-context.service';
 import { ApiClientService } from '../../core/http/api-client.service';
-import { PatientAllergy, PatientApiResponse, PatientDuplicateCheck, PatientForm, PatientNextMedicalRecordNo, PatientProfile, PatientRegistry, UpsertPatientPayload } from './patient-management.models';
+import { PatientAllergy, PatientApiResponse, PatientDuplicateCheck, PatientForm, PatientProfile, PatientRegistry, UpsertPatientPayload } from './patient-management.models';
 
 @Injectable({ providedIn: 'root' })
 export class PatientManagementService {
   private readonly api = inject(ApiClientService);
   private readonly branchContext = inject(BranchContextService);
-
-  nextMedicalRecordNo(): Promise<PatientApiResponse<PatientNextMedicalRecordNo>> {
-    return firstValueFrom(this.api.get<PatientApiResponse<PatientNextMedicalRecordNo>>('/patients/next-mrn'));
-  }
 
   search(searchText = '', genderCode = '', statusCode = '', branchCode = '', registrationDate = '', pageNumber = 1, pageSize = 20): Promise<PatientApiResponse<PatientRegistry>> {
     const query = new URLSearchParams({

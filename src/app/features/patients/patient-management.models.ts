@@ -192,10 +192,6 @@ export interface PatientForm {
   rowVersion: string | null;
 }
 
-export interface PatientNextMedicalRecordNo {
-  medicalRecordNo: string;
-}
-
 export interface UpsertPatientPayload {
   patientGuid: string | null;
   medicalRecordNo: string | null;
