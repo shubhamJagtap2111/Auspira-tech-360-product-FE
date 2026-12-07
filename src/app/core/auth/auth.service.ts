@@ -25,11 +25,9 @@ export class AuthService {
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly tenantContext = inject(TenantContextService);
 
-  async login(request: LoginRequest): Promise<ApiResponse<AuthResponse>> {
-    const location = await getBrowserLocation(900);
+  login(request: LoginRequest): Promise<ApiResponse<AuthResponse>> {
     return firstValueFrom(this.api.post<ApiResponse<AuthResponse>>('/auth/login', {
       ...request,
-      ...location,
       tenantCode: request.tenantCode ?? (this.tenantContext.tenantCode() || null)
     }, {
       context: authLoginContext()
@@ -153,22 +151,4 @@ function isApiResponse<T>(value: unknown): value is ApiResponse<T> {
     'success' in value &&
     'data' in value &&
     'message' in value);
-}
-
-function getBrowserLocation(timeoutMs: number): Promise<Pick<LoginRequest, 'latitude' | 'longitude' | 'locationName'>> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    return Promise.resolve({});
-  }
-
-  return new Promise(resolve => {
-    navigator.geolocation.getCurrentPosition(
-      position => resolve({
-        latitude: Number(position.coords.latitude.toFixed(7)),
-        longitude: Number(position.coords.longitude.toFixed(7)),
-        locationName: null
-      }),
-      () => resolve({}),
-      { enableHighAccuracy: false, maximumAge: 300_000, timeout: timeoutMs }
-    );
-  });
 }

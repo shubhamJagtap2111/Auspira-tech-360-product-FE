@@ -14,6 +14,7 @@ export class I18nService {
   private readonly authStore = inject(AuthStore);
   private readonly locale = inject(LocaleContextService);
   private readonly catalogSignal = signal<LocalizationCatalog | null>(null);
+  private catalogLoadId = 0;
 
   readonly catalog = this.catalogSignal.asReadonly();
   readonly languages = computed(() => this.catalog()?.languages ?? []);
@@ -21,26 +22,29 @@ export class I18nService {
 
   async loadCatalog(cultureCode = this.locale.cultureCode()): Promise<void> {
     this.locale.setCulture(cultureCode);
+    const loadId = ++this.catalogLoadId;
     if (!this.authStore.isAuthenticated()) {
       this.catalogSignal.set(createFallbackCatalog(cultureCode));
       return;
     }
 
-    const cached = this.getCachedCatalog(cultureCode);
-    if (cached) {
-      this.catalogSignal.set(cached);
-    }
+    const tenantCode = this.getTenantCode();
+    const cacheKey = tenantCode ? `care360.localization.${tenantCode}.${cultureCode}` : null;
+    const cached = cacheKey ? this.getCachedCatalog(cacheKey) : null;
+    this.catalogSignal.set(cached ?? createFallbackCatalog(cultureCode));
 
     try {
       const version = await this.loadVersion();
       const catalog = cached?.version === version ? cached : await this.loadRemoteCatalog(cultureCode);
 
-      this.setCachedCatalog(catalog);
-      this.catalogSignal.set(catalog);
-    } catch {
-      if (!this.catalogSignal()) {
-        this.catalogSignal.set(createFallbackCatalog(cultureCode));
+      if (loadId === this.catalogLoadId && this.authStore.isAuthenticated() && tenantCode === this.getTenantCode()) {
+        this.catalogSignal.set(catalog);
+        if (cacheKey) {
+          window.localStorage.setItem(cacheKey, JSON.stringify(catalog));
+        }
       }
+    } catch {
+      // Keep the cached or built-in catalog if the refresh fails.
     }
   }
 
@@ -90,32 +94,21 @@ export class I18nService {
     return catalog;
   }
 
-  private getCachedCatalog(cultureCode: string): LocalizationCatalog | null {
-    const cached = window.localStorage.getItem(this.getCacheKey(cultureCode));
-    if (!cached) {
-      return null;
-    }
-
+  private getCachedCatalog(cacheKey: string): LocalizationCatalog | null {
     try {
-      const catalog = JSON.parse(cached) as LocalizationCatalog;
-      if (!isUsableCatalog(catalog)) {
-        window.localStorage.removeItem(this.getCacheKey(cultureCode));
+      const cached = window.localStorage.getItem(cacheKey);
+      if (!cached) {
         return null;
       }
-
-      return catalog;
+      const catalog = JSON.parse(cached) as LocalizationCatalog;
+      return isUsableCatalog(catalog) ? catalog : null;
     } catch {
-      window.localStorage.removeItem(this.getCacheKey(cultureCode));
       return null;
     }
   }
 
-  private setCachedCatalog(catalog: LocalizationCatalog): void {
-    window.localStorage.setItem(this.getCacheKey(catalog.effectiveCulture), JSON.stringify(catalog));
-  }
-
-  private getCacheKey(cultureCode: string): string {
-    return `care360.localization.${cultureCode}`;
+  private getTenantCode(): string | undefined {
+    return this.authStore.session()?.tenantCode || this.authStore.profile()?.tenantCode;
   }
 }
 

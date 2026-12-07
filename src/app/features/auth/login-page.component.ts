@@ -182,6 +182,8 @@ export class LoginPageComponent implements OnInit {
   private readonly i18n = inject(I18nService);
   private readonly router = inject(Router);
   private readonly appLoader = inject(AppLoaderService);
+  private readonly loginLocationMaxAgeMs = 300_000;
+  private loginPosition?: GeolocationPosition;
 
   protected readonly currentYear = new Date().getFullYear();
 
@@ -198,6 +200,22 @@ export class LoginPageComponent implements OnInit {
 
   ngOnInit(): void {
     void this.authService.warmUpApi();
+    void this.prepareLoginLocation();
+  }
+
+  private async prepareLoginLocation(): Promise<void> {
+    try {
+      const permission = await navigator.permissions?.query({ name: 'geolocation' });
+      if (permission?.state === 'granted') {
+        navigator.geolocation?.getCurrentPosition(position => this.loginPosition = position, undefined, {
+          enableHighAccuracy: false,
+          maximumAge: this.loginLocationMaxAgeMs,
+          timeout: 900
+        });
+      }
+    } catch {
+      // Location is optional audit metadata.
+    }
   }
 
   protected async onLogin(): Promise<void> {
@@ -207,10 +225,14 @@ export class LoginPageComponent implements OnInit {
     this.appLoader.showImmediate();
 
     try {
+      const position = this.loginPosition;
+      const coords = position && Date.now() - position.timestamp <= this.loginLocationMaxAgeMs ? position.coords : undefined;
       const response = await this.authService.login({
         email: this.email,
         password: this.password,
-        rememberMe: this.rememberMe
+        rememberMe: this.rememberMe,
+        latitude: coords && Number(coords.latitude.toFixed(7)),
+        longitude: coords && Number(coords.longitude.toFixed(7))
       });
       if (!response.success || !response.data) {
         this.errorKey.set(response.message);
@@ -218,7 +240,7 @@ export class LoginPageComponent implements OnInit {
       }
 
       this.authStore.setSession(response.data);
-      await this.i18n.loadCatalog();
+      void this.i18n.loadCatalog().catch(() => undefined);
 
       const returnUrl = this.router.parseUrl(location.pathname + location.search).queryParams['returnUrl'];
       await this.router.navigateByUrl(typeof returnUrl === 'string' && returnUrl.startsWith('/prescription-access#') ? returnUrl : '/');
