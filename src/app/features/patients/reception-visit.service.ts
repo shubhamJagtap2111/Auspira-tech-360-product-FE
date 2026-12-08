@@ -13,6 +13,7 @@ export interface ReceptionSlot {
   startsAt: string;
   consultationFee: number;
   today: boolean;
+  timeZone?: string;
 }
 
 export interface ReceptionDoctor {

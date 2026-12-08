@@ -699,11 +699,17 @@ type PatientDatePickerMode = 'calendar' | 'years';
                         <span>Doctor</span>
                         <ac-dropdown ariaLabel="Doctor" placeholder="Select doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDoctorOptions().length" />
                       </label>
+                      @if (visitType() !== 'WALK_IN') {
+                        <label>
+                          <span>Appointment date</span>
+                          <ac-dropdown ariaLabel="Appointment date" [placeholder]="visitDoctor() ? 'Select date' : 'Choose a doctor first'" [ngModel]="visitDate()" (ngModelChange)="selectVisitDate($event)" name="visitDate" [options]="visitDateOptions()" [disabled]="!visitDateOptions().length" />
+                        </label>
+                      }
                       <label>
-                        <span>Available slot</span>
-                        <ac-dropdown ariaLabel="Available slot" [placeholder]="visitDoctor() ? 'Select time' : 'Choose a doctor first'" [ngModel]="visitSlotStart()" (ngModelChange)="visitSlotStart.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitSlotOptions().length" />
+                        <span>Available time</span>
+                        <ac-dropdown ariaLabel="Available time" [placeholder]="visitTimePlaceholder()" [ngModel]="visitSlotStart()" (ngModelChange)="visitSlotStart.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitSlotOptions().length" />
                       </label>
-                      @if (visitDoctor() && !visitSlotLoading() && !visitSlotError() && !visitSlotOptions().length) {
+                      @if (visitDoctor() && !visitSlotLoading() && !visitSlotError() && !eligibleVisitSlots().length) {
                         <p role="status">{{ visitType() === 'WALK_IN' ? 'No remaining slots for this doctor today.' : 'No upcoming slots for this doctor in the next 14 days.' }}</p>
                       }
                       @if (selectedVisitSlot(); as slot) {
@@ -1257,6 +1263,7 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   protected readonly visitSlotError = signal('');
   protected readonly visitType = signal<ReceptionVisitType>('WALK_IN');
   protected readonly visitDoctor = signal('');
+  protected readonly visitDate = signal('');
   protected readonly visitSlotStart = signal('');
   protected readonly visitResult = signal<ReceptionVisitResult | null>(null);
   protected readonly visitSaving = signal(false);
@@ -1267,14 +1274,49 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   private pendingVisit: ReceptionVisitRequest | null = null;
   private registrationBranchCode: string | null = null;
   private saveWithVisit = false;
-  protected readonly selectedVisitSlot = computed(() => this.eligibleVisitSlots().find(slot => slot.startsAt === this.visitSlotStart()));
-  private readonly eligibleVisitSlots = computed(() => this.visitSlots().filter(slot =>
-    this.visitType() === 'WALK_IN' ? slot.today : Date.parse(slot.startsAt) > Date.now()));
+  protected readonly selectedVisitSlot = computed(() => this.slotsForVisitDate().find(slot => slot.startsAt === this.visitSlotStart()));
+  protected readonly eligibleVisitSlots = computed(() => {
+    const doctor = this.visitDoctor();
+    const walkIn = this.visitType() === 'WALK_IN';
+    const now = Date.now();
+    return this.visitSlots().filter(slot => slot.doctorId === doctor && (walkIn ? slot.today : Date.parse(slot.startsAt) > now));
+  });
   protected readonly visitDoctorOptions = computed(() =>
     this.visitDoctors().map(doctor => ({ label: doctor.doctorName, value: doctor.doctorId })));
-  protected readonly visitSlotOptions = computed(() => this.eligibleVisitSlots()
-    .filter(slot => slot.doctorId === this.visitDoctor())
-    .map(slot => ({ label: new Date(slot.startsAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), value: slot.startsAt })));
+  private readonly visitTimeZone = computed(() => this.visitSlots()[0]?.timeZone);
+  private readonly visitSlotsByDate = computed(() => {
+    const dateKey = new Intl.DateTimeFormat('en-CA', { timeZone: this.visitTimeZone() });
+    const byDate = new Map<string, ReceptionSlot[]>();
+    for (const slot of this.eligibleVisitSlots()) {
+      const date = dateKey.format(new Date(slot.startsAt));
+      const slots = byDate.get(date);
+      if (slots) slots.push(slot);
+      else byDate.set(date, [slot]);
+    }
+    return byDate;
+  });
+  protected readonly visitDateOptions = computed(() => {
+    const format = new Intl.DateTimeFormat('en-IN', {
+      timeZone: this.visitTimeZone(), weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+    });
+    return Array.from(this.visitSlotsByDate(), ([value, slots]) => ({
+      label: format.format(new Date(slots[0].startsAt)), value
+    }));
+  });
+  private readonly slotsForVisitDate = computed(() => this.visitType() === 'WALK_IN'
+    ? this.eligibleVisitSlots()
+    : this.visitSlotsByDate().get(this.visitDate()) ?? []);
+  protected readonly visitSlotOptions = computed(() => {
+    const format = new Intl.DateTimeFormat('en-IN', {
+      timeZone: this.visitTimeZone(), hour: 'numeric', minute: '2-digit'
+    });
+    return this.slotsForVisitDate().map(slot => ({ label: format.format(new Date(slot.startsAt)), value: slot.startsAt }));
+  });
+  protected readonly visitTimePlaceholder = computed(() => {
+    if (!this.visitDoctor()) return 'Choose a doctor first';
+    if (this.visitType() !== 'WALK_IN' && !this.visitDate()) return 'Choose a date first';
+    return 'Select time';
+  });
   protected readonly drawerMode = signal<PatientDrawerMode>('view');
   protected readonly countryDropdownOpen = signal(false);
   protected readonly patientDobPickerOpen = signal(false);
@@ -1350,7 +1392,7 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
           if (!this.registeredPatient() && !this.saving() && !this.visitSaving()) {
             this.registrationBranchCode = branchCode;
             this.visitDoctor.set('');
-            this.visitSlotStart.set('');
+            this.selectVisitDate('');
             this.visitDoctors.set([]);
             this.visitSlots.set([]);
             void this.refreshVisitAvailability();
@@ -1510,13 +1552,19 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   }
 
   protected selectVisitType(value: ReceptionVisitType): void {
+    if (this.visitType() === value) return;
     this.visitType.set(value);
-    if (!this.selectedVisitSlot()) this.visitSlotStart.set('');
+    this.selectVisitDate('');
+  }
+
+  protected selectVisitDate(value: string | null): void {
+    this.visitDate.set(value ?? '');
+    this.visitSlotStart.set('');
   }
 
   protected selectVisitDoctor(value: string | null): void {
     this.visitDoctor.set(value ?? '');
-    this.visitSlotStart.set('');
+    this.selectVisitDate('');
     this.visitSlots.set([]);
     void this.refreshVisitAvailability();
   }
@@ -1539,7 +1587,11 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
         if (revision !== this.visitSearchRevision || branch !== this.branchContext.selectedBranchCode()) return;
         if (!response.success || !response.data) throw new Error('Slots unavailable');
         this.visitSlots.set(response.data);
-        if (!this.selectedVisitSlot()) this.visitSlotStart.set('');
+        if (this.visitDate() && !this.visitDateOptions().some(date => date.value === this.visitDate())) {
+          this.selectVisitDate('');
+        } else if (!this.selectedVisitSlot()) {
+          this.visitSlotStart.set('');
+        }
       } else {
         const response = await this.reception.doctors();
         if (revision !== this.visitSearchRevision || branch !== this.branchContext.selectedBranchCode()) return;
