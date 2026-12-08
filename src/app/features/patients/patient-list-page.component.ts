@@ -16,7 +16,7 @@ import { BranchContextService } from '../../core/context/branch-context.service'
 import { getApiErrorMessage } from '../../core/http/api-error-message';
 import { PatientDuplicate, PatientForm, PatientRegistryStats, PatientSummary } from './patient-management.models';
 import { PatientManagementService } from './patient-management.service';
-import { ReceptionSlot, ReceptionVisitRequest, ReceptionVisitResult, ReceptionVisitService, ReceptionVisitType } from './reception-visit.service';
+import { ReceptionDoctor, ReceptionSlot, ReceptionVisitRequest, ReceptionVisitResult, ReceptionVisitService, ReceptionVisitType } from './reception-visit.service';
 
 type PatientDrawerMode = 'view' | 'edit' | 'create';
 type PatientValidationField = 'firstName' | 'lastName' | 'mobileNumber' | 'dateOfBirth' | 'genderCode' | 'email';
@@ -669,7 +669,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
                   <div class="reception-heading">
                     <h2 id="reception-visit-heading">Visit</h2>
                     @if (!visitResult() && canBookVisit()) {
-                      <button type="button" class="ac-btn ac-btn-ghost" (click)="loadVisitSlots()" [disabled]="visitSlotLoading() || visitLocked()">Refresh slots</button>
+                      <button type="button" class="ac-btn ac-btn-ghost" (click)="refreshVisitAvailability()" [disabled]="visitSlotLoading() || visitLocked()">Refresh slots</button>
                     }
                   </div>
                   @if (visitResult(); as visit) {
@@ -681,10 +681,10 @@ type PatientDatePickerMode = 'calendar' | 'years';
                       <span>{{ visit.reference }} · {{ visit.startsAt | date:'medium' }}</span>
                     </section>
                   } @else if (canBookVisit()) {
-                    @if (visitSlotLoading()) { <p role="status">Loading available slots…</p> }
+                    @if (visitSlotLoading()) { <p role="status">{{ visitDoctor() ? 'Loading available slots…' : 'Loading doctors…' }}</p> }
                     @if (visitSlotError()) { <p role="alert">{{ visitSlotError() }}</p> }
-                    @if (!visitSlotLoading() && !visitSlotError() && !visitSlots().length) {
-                      <p>No published doctor slots are available at this branch.</p>
+                    @if (!visitSlotLoading() && !visitSlotError() && !visitDoctorOptions().length) {
+                      <p>No active doctors are assigned to this branch.</p>
                     }
                     <fieldset class="visit-fields" [disabled]="visitLocked() || saving()">
                       <legend>Visit type</legend>
@@ -697,12 +697,15 @@ type PatientDatePickerMode = 'calendar' | 'years';
                       </div>
                       <label>
                         <span>Doctor</span>
-                        <ac-dropdown ariaLabel="Doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDoctorOptions().length" />
+                        <ac-dropdown ariaLabel="Doctor" placeholder="Select doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDoctorOptions().length" />
                       </label>
                       <label>
                         <span>Available slot</span>
-                        <ac-dropdown ariaLabel="Available slot" [ngModel]="visitSlotId()" (ngModelChange)="visitSlotId.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitSlotOptions().length" />
+                        <ac-dropdown ariaLabel="Available slot" [placeholder]="visitDoctor() ? 'Select time' : 'Choose a doctor first'" [ngModel]="visitSlotStart()" (ngModelChange)="visitSlotStart.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitSlotOptions().length" />
                       </label>
+                      @if (visitDoctor() && !visitSlotLoading() && !visitSlotError() && !visitSlotOptions().length) {
+                        <p role="status">{{ visitType() === 'WALK_IN' ? 'No remaining slots for this doctor today.' : 'No upcoming slots for this doctor in the next 14 days.' }}</p>
+                      }
                       @if (selectedVisitSlot(); as slot) {
                         <p class="visit-fee"><span>Consultation fee</span><strong>{{ slot.consultationFee | currency:'INR' }}</strong></p>
                       }
@@ -1249,11 +1252,12 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     { label: 'Follow-up', value: 'FOLLOW_UP' }
   ];
   protected readonly visitSlots = signal<ReceptionSlot[]>([]);
+  private readonly visitDoctors = signal<ReceptionDoctor[]>([]);
   protected readonly visitSlotLoading = signal(false);
   protected readonly visitSlotError = signal('');
   protected readonly visitType = signal<ReceptionVisitType>('WALK_IN');
   protected readonly visitDoctor = signal('');
-  protected readonly visitSlotId = signal('');
+  protected readonly visitSlotStart = signal('');
   protected readonly visitResult = signal<ReceptionVisitResult | null>(null);
   protected readonly visitSaving = signal(false);
   protected readonly visitError = signal('');
@@ -1263,16 +1267,14 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   private pendingVisit: ReceptionVisitRequest | null = null;
   private registrationBranchCode: string | null = null;
   private saveWithVisit = false;
-  protected readonly selectedVisitSlot = computed(() => this.visitSlots().find(slot => slot.slotId === this.visitSlotId()));
+  protected readonly selectedVisitSlot = computed(() => this.eligibleVisitSlots().find(slot => slot.startsAt === this.visitSlotStart()));
   private readonly eligibleVisitSlots = computed(() => this.visitSlots().filter(slot =>
     this.visitType() === 'WALK_IN' ? slot.today : Date.parse(slot.startsAt) > Date.now()));
-  protected readonly visitDoctorOptions = computed(() => [
-    ...new Map(this.eligibleVisitSlots()
-      .map(slot => [slot.doctorId, { label: slot.doctorName, value: slot.doctorId }])).values()
-  ].sort((first, second) => first.label.localeCompare(second.label)));
+  protected readonly visitDoctorOptions = computed(() =>
+    this.visitDoctors().map(doctor => ({ label: doctor.doctorName, value: doctor.doctorId })));
   protected readonly visitSlotOptions = computed(() => this.eligibleVisitSlots()
     .filter(slot => slot.doctorId === this.visitDoctor())
-    .map(slot => ({ label: new Date(slot.startsAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), value: slot.slotId })));
+    .map(slot => ({ label: new Date(slot.startsAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), value: slot.startsAt })));
   protected readonly drawerMode = signal<PatientDrawerMode>('view');
   protected readonly countryDropdownOpen = signal(false);
   protected readonly patientDobPickerOpen = signal(false);
@@ -1347,8 +1349,11 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
           this.updateQuickSearch('');
           if (!this.registeredPatient() && !this.saving() && !this.visitSaving()) {
             this.registrationBranchCode = branchCode;
-            this.selectVisitDoctor('');
-            void this.loadVisitSlots();
+            this.visitDoctor.set('');
+            this.visitSlotStart.set('');
+            this.visitDoctors.set([]);
+            this.visitSlots.set([]);
+            void this.refreshVisitAvailability();
           } else if (this.registrationBranchCode !== branchCode) {
             this.visitError.set('Switch back to the original branch to continue this visit.');
           }
@@ -1506,18 +1511,22 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
 
   protected selectVisitType(value: ReceptionVisitType): void {
     this.visitType.set(value);
-    this.selectVisitDoctor('');
+    if (!this.selectedVisitSlot()) this.visitSlotStart.set('');
   }
 
   protected selectVisitDoctor(value: string | null): void {
     this.visitDoctor.set(value ?? '');
-    this.visitSlotId.set('');
+    this.visitSlotStart.set('');
+    this.visitSlots.set([]);
+    void this.refreshVisitAvailability();
   }
 
-  protected async loadVisitSlots(): Promise<void> {
+  protected async refreshVisitAvailability(): Promise<void> {
     const revision = ++this.visitSearchRevision;
     const branch = this.branchContext.selectedBranchCode();
+    const doctor = this.visitDoctor();
     if (!this.canBookVisit()) {
+      this.visitDoctors.set([]);
       this.visitSlots.set([]);
       this.visitSlotLoading.set(false);
       return;
@@ -1525,16 +1534,23 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     this.visitSlotLoading.set(true);
     this.visitSlotError.set('');
     try {
-      const response = await this.reception.slots();
-      if (revision !== this.visitSearchRevision || branch !== this.branchContext.selectedBranchCode()) return;
-      if (!response.success || !response.data) throw new Error('Slots unavailable');
-      this.visitSlots.set(response.data);
-      if (!this.selectedVisitSlot()) this.visitSlotId.set('');
+      if (doctor) {
+        const response = await this.reception.slots(doctor);
+        if (revision !== this.visitSearchRevision || branch !== this.branchContext.selectedBranchCode()) return;
+        if (!response.success || !response.data) throw new Error('Slots unavailable');
+        this.visitSlots.set(response.data);
+        if (!this.selectedVisitSlot()) this.visitSlotStart.set('');
+      } else {
+        const response = await this.reception.doctors();
+        if (revision !== this.visitSearchRevision || branch !== this.branchContext.selectedBranchCode()) return;
+        if (!response.success || !response.data) throw new Error('Doctors unavailable');
+        this.visitDoctors.set(response.data);
+      }
     } catch {
       if (revision !== this.visitSearchRevision) return;
       this.visitSlots.set([]);
-      this.visitSlotId.set('');
-      this.visitSlotError.set('Unable to load visit slots. Refresh slots to try again.');
+      this.visitSlotStart.set('');
+      this.visitSlotError.set(doctor ? 'Unable to load visit slots. Refresh slots to try again.' : 'Unable to load doctors. Refresh slots to try again.');
     } finally {
       if (revision === this.visitSearchRevision) this.visitSlotLoading.set(false);
     }
@@ -1561,7 +1577,8 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     }
     if (this.visitType() === 'WALK_IN' && !this.canCheckIn()) return;
     const command = this.pendingVisit ??= {
-      commandId: crypto.randomUUID(), patientId: patient.patientGuid, slotId: slot.slotId, visitType: this.visitType()
+      commandId: crypto.randomUUID(), patientId: patient.patientGuid, visitType: this.visitType(),
+      ...(slot.slotId ? { slotId: slot.slotId } : { doctorId: slot.doctorId, startsAt: slot.startsAt })
     };
     this.visitSaving.set(true);
     this.visitLocked.set(true);
@@ -1573,7 +1590,7 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
           this.pendingVisit = null;
           this.visitLocked.set(false);
           this.visitError.set('The visit could not be saved. Review existing bookings or choose another slot.');
-          await this.loadVisitSlots();
+          await this.refreshVisitAvailability();
         } else {
           this.visitError.set('The patient is saved. Retry this visit to confirm whether it was booked.');
         }
@@ -1597,7 +1614,7 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     this.pendingVisit = null;
     this.visitError.set('');
     this.selectVisitType(this.canCheckIn() ? 'WALK_IN' : 'NEW_CONSULTATION');
-    if (this.isRegistrationWorkspace) void this.loadVisitSlots();
+    if (this.isRegistrationWorkspace) this.selectVisitDoctor('');
     this.updateQuickSearch('');
     this.registeredPatient.set(null);
     this.quickStep.set(this.isRegistrationWorkspace ? 2 : 1);

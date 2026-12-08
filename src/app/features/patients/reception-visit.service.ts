@@ -6,7 +6,7 @@ import { ApiClientService } from '../../core/http/api-client.service';
 export type ReceptionVisitType = 'WALK_IN' | 'NEW_CONSULTATION' | 'FOLLOW_UP';
 
 export interface ReceptionSlot {
-  slotId: string;
+  slotId: string | null;
   doctorId: string;
   doctorName: string;
   departmentName: string;
@@ -15,10 +15,17 @@ export interface ReceptionSlot {
   today: boolean;
 }
 
+export interface ReceptionDoctor {
+  doctorId: string;
+  doctorName: string;
+}
+
 export interface ReceptionVisitRequest {
   commandId: string;
   patientId: string;
-  slotId: string;
+  slotId?: string;
+  doctorId?: string;
+  startsAt?: string;
   visitType: ReceptionVisitType;
 }
 
@@ -33,8 +40,12 @@ export interface ReceptionVisitResult {
 export class ReceptionVisitService {
   private readonly api = inject(ApiClientService);
 
-  slots(): Promise<ApiResponse<ReceptionSlot[]>> {
-    return firstValueFrom(this.api.get<ApiResponse<ReceptionSlot[]>>('/booking/reception/slots'));
+  doctors(): Promise<ApiResponse<ReceptionDoctor[]>> {
+    return firstValueFrom(this.api.get<ApiResponse<ReceptionDoctor[]>>('/booking/reception/doctors'));
+  }
+
+  slots(doctorId: string): Promise<ApiResponse<ReceptionSlot[]>> {
+    return firstValueFrom(this.api.get<ApiResponse<ReceptionSlot[]>>(`/booking/reception/slots?doctorId=${encodeURIComponent(doctorId)}`));
   }
 
   save(request: ReceptionVisitRequest): Promise<ApiResponse<ReceptionVisitResult>> {
