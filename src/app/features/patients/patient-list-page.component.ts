@@ -3,6 +3,7 @@ import { AcKpiCardComponent } from '../../shared/ui/kpi-card/kpi-card.component'
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AcDismissiblePopoverDirective } from '../../shared/ui/dismissible-popover.directive';
+import { AcViewportPopoverDirective } from '../../shared/ui/viewport-popover.directive';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
@@ -24,7 +25,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
 
 @Component({
   standalone: true,
-  imports: [...AC_KPI_VISIBILITY, AcKpiCardComponent, CommonModule, FormsModule, AcDropdownComponent, AcGridLoaderComponent, AcPaginationComponent, AcAdminDrawerComponent, AcDismissiblePopoverDirective],
+  imports: [...AC_KPI_VISIBILITY, AcKpiCardComponent, CommonModule, FormsModule, AcDropdownComponent, AcGridLoaderComponent, AcPaginationComponent, AcAdminDrawerComponent, AcDismissiblePopoverDirective, AcViewportPopoverDirective],
   template: `
     <section class="patients ac-workspace" [class.registration-workspace]="isRegistrationWorkspace">
       @if (!isRegistrationWorkspace) {
@@ -63,8 +64,8 @@ type PatientDatePickerMode = 'calendar' | 'years';
             </button>
           }
         </div>
-        <ac-dropdown class="toolbar-select" name="genderFilter" [(ngModel)]="genderFilter" (ngModelChange)="loadPatients(1)" [options]="genderOptions" />
-        <ac-dropdown class="toolbar-select" name="statusFilter" [(ngModel)]="statusFilter" (ngModelChange)="loadPatients(1)" [options]="statusOptions" />
+        <ac-dropdown [fitViewport]="true" class="toolbar-select" name="genderFilter" [(ngModel)]="genderFilter" (ngModelChange)="loadPatients(1)" [options]="genderOptions" />
+        <ac-dropdown [fitViewport]="true" class="toolbar-select" name="statusFilter" [(ngModel)]="statusFilter" (ngModelChange)="loadPatients(1)" [options]="statusOptions" />
         <label class="date-filter" title="Registration date">
           <span class="material-symbols-rounded">event</span>
           <input type="date" name="registrationDateFilter" [(ngModel)]="registrationDateFilter" (ngModelChange)="loadPatients(1)" />
@@ -301,6 +302,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
                       <div class="mobile-control">
                         <div class="country-select-shell" [class.open]="countryDropdownOpen()" [class.disabled]="isViewMode()" [acDismissiblePopover]="countryDropdownOpen()" (dismissPopover)="countryDropdownOpen.set(false)">
                           <button
+                            #countryTrigger
                             class="country-trigger"
                             type="button"
                             [disabled]="isViewMode()"
@@ -316,7 +318,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
                             <span class="material-symbols-rounded">expand_more</span>
                           </button>
                           @if (countryDropdownOpen()) {
-                            <div class="country-panel">
+                            <div class="country-panel" [acViewportPopover]="countryTrigger" [popoverMinimumWidth]="200" [popoverMaximumHeight]="280">
                               @for (country of countryCodeOptions(); track country.isoCode) {
                                 <button
                                   class="country-option"
@@ -368,6 +370,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
                       } @else {
                       <div class="date-picker-shell" [class.open]="patientDobPickerOpen()" [acDismissiblePopover]="patientDobPickerOpen()" (dismissPopover)="patientDobPickerOpen.set(false)">
                         <button
+                          #dobTrigger
                           class="date-trigger"
                           type="button"
                           [disabled]="isViewMode()"
@@ -378,7 +381,8 @@ type PatientDatePickerMode = 'calendar' | 'years';
                           <span class="material-symbols-rounded">expand_more</span>
                         </button>
                         @if (patientDobPickerOpen()) {
-                          <div class="modern-date-popover" (click)="$event.stopPropagation()">
+                          <div class="modern-date-popover" [acViewportPopover]="dobTrigger" [popoverMinimumWidth]="292"
+                            [popoverMaximumHeight]="360" [popoverMatchAnchorWidth]="false" (click)="$event.stopPropagation()">
                             <div class="date-picker-head">
                               <button type="button" title="Previous month" (click)="movePatientDobMonth(-1)">
                                 <span class="material-symbols-rounded">chevron_left</span>
@@ -442,7 +446,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
                     }
                     <label [class.invalid]="patientFieldInvalid(patientForm, 'genderCode')">
                       <span>Gender *</span>
-                      <ac-dropdown name="genderCode" [(ngModel)]="patientForm.genderCode" [disabled]="isViewMode()" [options]="patientGenderOptions" />
+                      <ac-dropdown [fitViewport]="true" name="genderCode" [(ngModel)]="patientForm.genderCode" [disabled]="isViewMode()" [options]="patientGenderOptions" />
                       @if (patientFieldInvalid(patientForm, 'genderCode')) {
                         <small class="validation-message">{{ patientFieldError(patientForm, 'genderCode') }}</small>
                       }
@@ -450,7 +454,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
                     @if (drawerMode() !== 'create' || optionalDetails()) {
                     <label>
                       <span>Blood group</span>
-                      <ac-dropdown name="bloodGroupCode" [(ngModel)]="patientForm.bloodGroupCode" [disabled]="isViewMode()" [options]="patientBloodGroupOptions" />
+                      <ac-dropdown [fitViewport]="true" name="bloodGroupCode" [(ngModel)]="patientForm.bloodGroupCode" [disabled]="isViewMode()" [options]="patientBloodGroupOptions" />
                     </label>
                     }
                   </div>
@@ -678,7 +682,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
                       @if (visit.tokenNumber) {
                         <span class="visit-token">Token {{ visit.tokenNumber }}</span>
                       }
-                      <span>{{ visit.reference }} · {{ visit.startsAt | date:'medium' }}</span>
+                      <time [attr.datetime]="visit.startsAt">{{ visit.startsAt | date:'MMM d, y, h:mm a' }}</time>
                     </section>
                   } @else if (canBookVisit()) {
                     @if (visitSlotLoading()) { <p role="status">{{ visitDoctor() ? 'Loading available slots…' : 'Loading doctors…' }}</p> }
@@ -697,17 +701,17 @@ type PatientDatePickerMode = 'calendar' | 'years';
                       </div>
                       <label>
                         <span>Doctor</span>
-                        <ac-dropdown ariaLabel="Doctor" placeholder="Select doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDoctorOptions().length" />
+                        <ac-dropdown [fitViewport]="true" ariaLabel="Doctor" placeholder="Select doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDoctorOptions().length" />
                       </label>
                       @if (visitType() !== 'WALK_IN') {
                         <label>
                           <span>Appointment date</span>
-                          <ac-dropdown ariaLabel="Appointment date" [placeholder]="visitDoctor() ? 'Select date' : 'Choose a doctor first'" [ngModel]="visitDate()" (ngModelChange)="selectVisitDate($event)" name="visitDate" [options]="visitDateOptions()" [disabled]="!visitDateOptions().length" />
+                          <ac-dropdown [fitViewport]="true" ariaLabel="Appointment date" [placeholder]="visitDoctor() ? 'Select date' : 'Choose a doctor first'" [ngModel]="visitDate()" (ngModelChange)="selectVisitDate($event)" name="visitDate" [options]="visitDateOptions()" [disabled]="!visitDateOptions().length" />
                         </label>
                       }
                       <label>
                         <span>Available time</span>
-                        <ac-dropdown ariaLabel="Available time" [placeholder]="visitTimePlaceholder()" [ngModel]="visitSlotStart()" (ngModelChange)="visitSlotStart.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitSlotOptions().length" />
+                        <ac-dropdown [fitViewport]="true" ariaLabel="Available time" [placeholder]="visitTimePlaceholder()" [ngModel]="visitSlotStart()" (ngModelChange)="visitSlotStart.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitSlotOptions().length" />
                       </label>
                       @if (visitDoctor() && !visitSlotLoading() && !visitSlotError() && !eligibleVisitSlots().length) {
                         <p role="status">{{ visitType() === 'WALK_IN' ? 'No remaining slots for this doctor today.' : 'No upcoming slots for this doctor in the next 14 days.' }}</p>

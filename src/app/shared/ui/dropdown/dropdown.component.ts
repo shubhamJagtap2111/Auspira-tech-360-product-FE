@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, forwardRef, signal } from '@angular/core';
 import { AcDismissiblePopoverDirective } from '../dismissible-popover.directive';
+import { AcViewportPopoverDirective } from '../viewport-popover.directive';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
 export interface DropdownOption<T = string> {
@@ -12,7 +13,7 @@ export interface DropdownOption<T = string> {
 @Component({
   selector: 'ac-dropdown',
   standalone: true,
-  imports: [CommonModule, AcDismissiblePopoverDirective],
+  imports: [CommonModule, AcDismissiblePopoverDirective, AcViewportPopoverDirective],
   providers: [
     {
       provide: NG_VALUE_ACCESSOR,
@@ -23,6 +24,7 @@ export interface DropdownOption<T = string> {
   template: `
     <div class="ac-dropdown" [class.open]="open()" [class.disabled]="disabled" [class.drop-up]="placement === 'top'" [acDismissiblePopover]="open()" (dismissPopover)="closePopover()">
       <button
+        #trigger
         class="ac-dropdown-trigger"
         type="button"
         [disabled]="disabled"
@@ -38,14 +40,14 @@ export interface DropdownOption<T = string> {
       </button>
 
       @if (open()) {
-        <div class="ac-dropdown-panel">
+        <div class="ac-dropdown-panel" [acViewportPopover]="fitViewport ? trigger : null" [popoverPreferredSide]="placement">
           @for (option of visibleOptions(); track option.value) {
             <button
               class="ac-dropdown-option"
               type="button"
               [disabled]="option.disabled"
               [class.selected]="isSelected(option.value)"
-              (click)="choose(option)">
+              (click)="choose(option, trigger)">
               <span>{{ option.label }}</span>
               @if (isSelected(option.value)) {
                 <span class="material-symbols-rounded">check</span>
@@ -168,6 +170,7 @@ export class AcDropdownComponent<T = string> implements ControlValueAccessor {
   @Input() clearable = false;
   @Input() ariaLabel = '';
   @Input() placement: 'bottom' | 'top' = 'bottom';
+  @Input() fitViewport = false;
   @Input() disabled = false;
   @Output() selectionChange = new EventEmitter<T | null>();
 
@@ -197,7 +200,7 @@ export class AcDropdownComponent<T = string> implements ControlValueAccessor {
     }
   }
 
-  protected choose(option: DropdownOption<T>): void {
+  protected choose(option: DropdownOption<T>, trigger: HTMLButtonElement): void {
     if (option.disabled) {
       return;
     }
@@ -207,6 +210,7 @@ export class AcDropdownComponent<T = string> implements ControlValueAccessor {
     this.selectionChange.emit(option.value);
     this.markTouched();
     this.open.set(false);
+    if (this.fitViewport) trigger.focus();
   }
 
   protected clear(event: MouseEvent): void {
