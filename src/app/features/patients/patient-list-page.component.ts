@@ -696,16 +696,12 @@ type PatientDatePickerMode = 'calendar' | 'years';
                         }
                       </div>
                       <label>
-                        <span>Department</span>
-                        <ac-dropdown ariaLabel="Department" [ngModel]="visitDepartment()" (ngModelChange)="selectVisitDepartment($event)" name="visitDepartment" [options]="visitDepartmentOptions()" />
-                      </label>
-                      <label>
                         <span>Doctor</span>
-                        <ac-dropdown ariaLabel="Doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDepartment()" />
+                        <ac-dropdown ariaLabel="Doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDoctorOptions().length" />
                       </label>
                       <label>
                         <span>Available slot</span>
-                        <ac-dropdown ariaLabel="Available slot" [ngModel]="visitSlotId()" (ngModelChange)="visitSlotId.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitDoctor()" />
+                        <ac-dropdown ariaLabel="Available slot" [ngModel]="visitSlotId()" (ngModelChange)="visitSlotId.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitSlotOptions().length" />
                       </label>
                       @if (selectedVisitSlot(); as slot) {
                         <p class="visit-fee"><span>Consultation fee</span><strong>{{ slot.consultationFee | currency:'INR' }}</strong></p>
@@ -1256,7 +1252,6 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   protected readonly visitSlotLoading = signal(false);
   protected readonly visitSlotError = signal('');
   protected readonly visitType = signal<ReceptionVisitType>('WALK_IN');
-  protected readonly visitDepartment = signal('');
   protected readonly visitDoctor = signal('');
   protected readonly visitSlotId = signal('');
   protected readonly visitResult = signal<ReceptionVisitResult | null>(null);
@@ -1271,15 +1266,12 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   protected readonly selectedVisitSlot = computed(() => this.visitSlots().find(slot => slot.slotId === this.visitSlotId()));
   private readonly eligibleVisitSlots = computed(() => this.visitSlots().filter(slot =>
     this.visitType() === 'WALK_IN' ? slot.today : Date.parse(slot.startsAt) > Date.now()));
-  protected readonly visitDepartmentOptions = computed(() => [
-    ...new Set(this.eligibleVisitSlots().map(slot => slot.departmentName))
-  ].sort().map(name => ({ label: name, value: name })));
   protected readonly visitDoctorOptions = computed(() => [
-    ...new Map(this.eligibleVisitSlots().filter(slot => slot.departmentName === this.visitDepartment())
+    ...new Map(this.eligibleVisitSlots()
       .map(slot => [slot.doctorId, { label: slot.doctorName, value: slot.doctorId }])).values()
-  ]);
+  ].sort((first, second) => first.label.localeCompare(second.label)));
   protected readonly visitSlotOptions = computed(() => this.eligibleVisitSlots()
-    .filter(slot => slot.doctorId === this.visitDoctor() && slot.departmentName === this.visitDepartment())
+    .filter(slot => slot.doctorId === this.visitDoctor())
     .map(slot => ({ label: new Date(slot.startsAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), value: slot.slotId })));
   protected readonly drawerMode = signal<PatientDrawerMode>('view');
   protected readonly countryDropdownOpen = signal(false);
@@ -1355,7 +1347,7 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
           this.updateQuickSearch('');
           if (!this.registeredPatient() && !this.saving() && !this.visitSaving()) {
             this.registrationBranchCode = branchCode;
-            this.selectVisitDepartment('');
+            this.selectVisitDoctor('');
             void this.loadVisitSlots();
           } else if (this.registrationBranchCode !== branchCode) {
             this.visitError.set('Switch back to the original branch to continue this visit.');
@@ -1514,11 +1506,6 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
 
   protected selectVisitType(value: ReceptionVisitType): void {
     this.visitType.set(value);
-    this.selectVisitDepartment('');
-  }
-
-  protected selectVisitDepartment(value: string | null): void {
-    this.visitDepartment.set(value ?? '');
     this.selectVisitDoctor('');
   }
 
