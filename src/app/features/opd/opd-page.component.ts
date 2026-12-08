@@ -108,7 +108,7 @@ import { LabReport } from '../laboratory/laboratory.models';
         <div class="toolbar">
           <div class="search-field">
             <span aria-hidden="true" class="material-symbols-rounded">search</span>
-            <input type="text" name="opdSearch" [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" aria-label="Search OPD patients by token, name, MRN, or doctor" placeholder="Search token, patient, MRN..." />
+            <input type="text" name="opdSearch" [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" aria-label="Search OPD patients by token, name, PRN, or doctor" placeholder="Search token, patient, PRN..." />
           </div>
           <ac-dropdown ariaLabel="doctor Filter" name="doctorFilter" [ngModel]="doctorFilter()" (ngModelChange)="doctorFilter.set($event)" [options]="doctorFilterOptions()" />
           <button class="icon-btn" type="button" title="Clear filters" (click)="clearFilters()">
@@ -866,7 +866,7 @@ import { LabReport } from '../laboratory/laboratory.models';
                   <div><small>Patient</small><strong>{{ prescription.patientName }}</strong></div>
                   <div><small>Date</small><strong>{{ prescription.generatedAt }}</strong></div>
                   <div><small>Age / Gender</small><strong>{{ prescription.ageGender }}</strong></div>
-                  <div><small>MRN</small><strong>{{ prescription.patientMrn }}</strong></div>
+                  <div><small>PRN</small><strong>{{ prescription.patientMrn }}</strong></div>
                   <p><strong>Vitals:</strong> {{ prescription.vitalSummary }}</p>
                   <p><strong>Allergies:</strong> {{ prescription.allergySummary || 'Not recorded — verify with patient' }}</p><p><strong>Symptoms:</strong> {{ prescription.symptomSummary }}</p>
                   <p><strong>Diagnosis:</strong> {{ prescription.diagnosisSummary }}</p>
@@ -3429,7 +3429,7 @@ export class OpdPageComponent implements OnInit {
           queueNo: queue?.queueNo ?? null,
           priorityCode: priorityLabel(queue?.priorityCode),
           patientName: patient?.fullName ?? 'Unknown patient',
-          patientMrn: patient?.medicalRecordNo ?? 'MRN not found',
+          patientMrn: patient?.medicalRecordNo ?? 'PRN not found',
           doctorName: doctor?.fullName ?? 'Unknown doctor',
           departmentName: appointment.departmentName || doctor?.departmentName || '-',
           branchName: appointment.branchName || doctor?.branchName || 'Main Branch',
@@ -5895,12 +5895,16 @@ export class OpdPageComponent implements OnInit {
   }
 
   private applyRouteContext(): void {
-    const appointmentId = this.route.snapshot.queryParamMap.get('appointmentId');
-    if (!appointmentId) {
+    const query = this.route.snapshot.queryParamMap;
+    const consultationId = query.get('consultationId');
+    const appointmentId = query.get('appointmentId');
+    if (!appointmentId && !consultationId) {
       return;
     }
 
-    const visit = this.visitModels().find(item => item.appointment.id === appointmentId);
+    const visit = this.visitModels().find(item => consultationId
+      ? item.consultation?.id === consultationId
+      : item.appointment.id === appointmentId);
     if (visit) {
       this.selectVisit(visit, 'encounter');
     }
@@ -6708,7 +6712,7 @@ function buildPrescriptionInstructions(form: OpdClinicalForm, labTests: OpdLabTe
     '## Prescription Context',
     `- Hospital: ${context.hospitalName}`,
     `- Patient: ${context.patientName}`,
-    `- MRN: ${context.patientMrn}`,
+    `- PRN: ${context.patientMrn}`,
     `- Appointment: ${context.appointmentNo}`,
     `- OPD Encounter: ${context.opdEncounterNo}`,
     `- Prescription No: ${context.prescriptionNo}`,

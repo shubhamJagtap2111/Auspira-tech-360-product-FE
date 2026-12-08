@@ -11,6 +11,10 @@ export class AppointmentManagementService {
     return firstValueFrom(this.api.get<AppointmentApiResponse<AppointmentRecord[]>>(`/appointments?pageNumber=${pageNumber}&pageSize=${pageSize}`));
   }
 
+  get(appointmentId: string): Promise<AppointmentApiResponse<AppointmentRecord>> {
+    return firstValueFrom(this.api.get<AppointmentApiResponse<AppointmentRecord>>(`/appointments/${appointmentId}`));
+  }
+
   create(form: AppointmentForm): Promise<AppointmentApiResponse<AppointmentRecord>> {
     return firstValueFrom(this.api.post<AppointmentApiResponse<AppointmentRecord>>('/appointments', createPayload(form)));
   }

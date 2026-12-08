@@ -253,7 +253,7 @@ export function printablePrescriptionHtml(prescription: PrescriptionPreview, aut
       <div><small>Patient</small><strong>${escapeHtml(prescription.patientName)}</strong></div>
       <div><small>Date</small><strong>${escapeHtml(prescription.generatedAt)}</strong></div>
       <div><small>Age / Gender</small><strong>${escapeHtml(prescription.ageGender)}</strong></div>
-      <div><small>MRN</small><strong>${escapeHtml(prescription.patientMrn)}</strong></div>
+      <div><small>PRN</small><strong>${escapeHtml(prescription.patientMrn)}</strong></div>
       ${showVitals ? `<div class="vital-grid">${prescription.vitals.map(vital => `<div><small>${escapeHtml(vital.label)}</small><strong>${escapeHtml(vital.value)} <small>${escapeHtml(({ 'Blood Pressure': 'mmHg', 'Pulse Rate': 'bpm', 'Temperature': '°F', 'SpO2': '%', 'Weight': 'kg', 'Height': 'cm' } as Record<string, string>)[vital.label] || '')}</small></strong></div>`).join('')}</div>` : ''}
       <p><strong>Allergies:</strong> ${escapeHtml(prescription.allergySummary || 'Not recorded — verify with patient')}</p><p><strong>Symptoms:</strong> ${escapeHtml(prescription.symptomSummary)}</p>
       ${showDiagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(prescription.diagnosisSummary)}</p>` : ''}

@@ -31,7 +31,7 @@
       </label></div>
       @if (current.key === 'referral') {
         <form class="fields" (ngSubmit)="searchPatients()">
-          <label class="field">Find patient by name or MRN
+          <label class="field">Find patient by name or PRN
             <input class="ac-input" name="patientSearch" [(ngModel)]="patientSearch" maxlength="120" [disabled]="busy()" />
           </label>
           <div class="actions"><button type="submit" class="ac-btn ac-btn-secondary" [disabled]="busy()">Find patient</button></div>

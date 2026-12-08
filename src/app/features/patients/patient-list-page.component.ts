@@ -4,7 +4,8 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AcDismissiblePopoverDirective } from '../../shared/ui/dismissible-popover.directive';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { AcAdminDrawerComponent } from '../../shared/ui/admin-drawer/admin-drawer.component';
 import { DialogService } from '../../shared/ui/dialog/dialog.service';
 import { AcDropdownComponent, DropdownOption } from '../../shared/ui/dropdown/dropdown.component';
@@ -15,6 +16,7 @@ import { BranchContextService } from '../../core/context/branch-context.service'
 import { getApiErrorMessage } from '../../core/http/api-error-message';
 import { PatientDuplicate, PatientForm, PatientRegistryStats, PatientSummary } from './patient-management.models';
 import { PatientManagementService } from './patient-management.service';
+import { ReceptionSlot, ReceptionVisitRequest, ReceptionVisitResult, ReceptionVisitService, ReceptionVisitType } from './reception-visit.service';
 
 type PatientDrawerMode = 'view' | 'edit' | 'create';
 type PatientValidationField = 'firstName' | 'lastName' | 'mobileNumber' | 'dateOfBirth' | 'genderCode' | 'email';
@@ -24,7 +26,8 @@ type PatientDatePickerMode = 'calendar' | 'years';
   standalone: true,
   imports: [...AC_KPI_VISIBILITY, AcKpiCardComponent, CommonModule, FormsModule, AcDropdownComponent, AcGridLoaderComponent, AcPaginationComponent, AcAdminDrawerComponent, AcDismissiblePopoverDirective],
   template: `
-    <section class="patients ac-workspace">
+    <section class="patients ac-workspace" [class.registration-workspace]="isRegistrationWorkspace">
+      @if (!isRegistrationWorkspace) {
       <header class="page-header ac-workspace-head">
         <div>
           <p class="ac-eyebrow">Clinical</p>
@@ -36,7 +39,7 @@ type PatientDatePickerMode = 'calendar' | 'years';
             <span class="material-symbols-rounded">download</span>
             Export
           </button>
-          <button class="ac-btn ac-btn-primary" type="button" (click)="startCreate()">
+          <button class="ac-btn ac-btn-primary" type="button" (click)="openRegistration()" [disabled]="!canRegister()">
             <span class="material-symbols-rounded">person_add</span>
             Register Patient
           </button>
@@ -192,33 +195,79 @@ type PatientDatePickerMode = 'calendar' | 'years';
             </div>
             <h3 class="empty-title">No patients found</h3>
             <p class="empty-desc">Try adjusting your search or filters, or register a new patient.</p>
-            <button class="ac-btn ac-btn-primary" type="button" (click)="startCreate()">
+            <button class="ac-btn ac-btn-primary" type="button" (click)="openRegistration()" [disabled]="!canRegister()">
               <span class="material-symbols-rounded">person_add</span>
               Register Patient
             </button>
           </div>
         }
 
+      </section>
+      }
+        @if (isRegistrationWorkspace && !drawerOpen()) {
+          <ac-grid-loader title="Loading registration…" [compact]="true" />
+        }
         @if (drawerOpen()) {
           @if (form(); as patientForm) {
-            <ac-admin-drawer
-              [open]="drawerOpen()"
-              icon="clinical_notes"
-              [eyebrow]="drawerEyebrow()"
-              [title]="drawerTitle(patientForm)"
-              (closed)="closeDrawer()">
-              @if (patientForm.patientGuid) {
-                <span drawer-summary class="ac-admin-pill">
-                  <span class="material-symbols-rounded" aria-hidden="true">tag</span>
-                  {{ patientForm.medicalRecordNo }}
-                </span>
-              }
-              <span drawer-summary class="ac-admin-pill">
-                <span class="material-symbols-rounded">phone_iphone</span>
-                {{ displayMobile(patientForm) || 'Mobile pending' }}
-              </span>
+            <ng-template #patientRegistrationContent>
+                @if (drawerMode() === 'create') {
+                  <ol class="registration-steps" aria-label="Registration progress">
+                    @for (step of registrationSteps; track step; let index = $index) {
+                      <li [attr.aria-current]="quickStep() === index + 1 ? 'step' : null">
+                        <span aria-hidden="true">{{ index + 1 }}</span>{{ step }}
+                      </li>
+                    }
+                  </ol>
+                }
 
-              <div drawer-body class="ac-admin-drawer-content">
+                @if (drawerMode() === 'create' && quickStep() === 1) {
+                  <section class="ac-admin-form-section">
+                    <h3>Find an existing patient</h3>
+                    <form class="quick-lookup" (ngSubmit)="findRegistrationPatients()">
+                      <label>
+                        <span>PRN, mobile or name</span>
+                        <input class="ac-input" name="quickSearch" [ngModel]="quickSearch()" (ngModelChange)="updateQuickSearch($event)" autocomplete="off" />
+                      </label>
+                      <button class="ac-btn ac-btn-secondary" type="submit" [disabled]="quickSearch().trim().length < 2 || quickSearching()">Search</button>
+                    </form>
+                    @if (quickSearching()) {
+                      <p role="status">Searching patient records…</p>
+                    } @else if (quickSearchError()) {
+                      <p role="alert">{{ quickSearchError() }}</p>
+                    } @else if (quickSearchCompleted() && !quickMatches().length) {
+                      <p role="status">No matching patients found.</p>
+                    }
+                    @for (match of quickMatches(); track match.patientGuid) {
+                      <article class="quick-patient">
+                        <div>
+                          <strong>{{ match.fullName }}</strong>
+                          <span>PRN {{ match.medicalRecordNo }} · DOB {{ displayPatientDate(match.dateOfBirth || '') }}</span>
+                        </div>
+                        <div class="quick-actions">
+                          @if (isRegistrationWorkspace && canBookVisit()) {
+                            <button class="ac-btn ac-btn-primary" type="button" (click)="usePatientForVisit(match)">Use patient</button>
+                          }
+                          <button class="ac-btn ac-btn-secondary" type="button" (click)="openPatientProfile(match)">Open patient</button>
+                          @if (canCheckIn()) {
+                            <button class="ac-btn ac-btn-secondary" type="button" (click)="continueToCheckIn(match)">Check in</button>
+                          }
+                        </div>
+                      </article>
+                    }
+                  </section>
+                } @else if (registeredPatient(); as registered) {
+                  <section class="ac-admin-form-section registration-done" role="status">
+                    <h3>{{ usingExistingPatient() ? "Existing patient selected" : "Patient registered" }}</h3>
+                    <strong>{{ registered.fullName }}</strong>
+                    <span>PRN {{ registered.medicalRecordNo }}</span>
+                  </section>
+                  <div class="quick-actions">
+                    <button class="ac-btn ac-btn-secondary" type="button" (click)="openPatientProfile(registered)">Open profile</button>
+                    @if (canEditPatient()) {
+                      <button class="ac-btn ac-btn-secondary" type="button" (click)="completeRegisteredProfile(registered)">Complete profile</button>
+                    }
+                  </div>
+                } @else {
                 @if (patientFormSubmitted() && patientValidationErrors(patientForm).length) {
                   <section class="validation-summary" role="alert" aria-live="polite">
                     <span class="material-symbols-rounded">error</span>
@@ -241,10 +290,12 @@ type PatientDatePickerMode = 'calendar' | 'years';
                         <input name="medicalRecordNo" [value]="patientForm.medicalRecordNo" readonly />
                       </label>
                     }
-                    <label>
-                      <span>Status</span>
-                      <ac-dropdown name="statusCode" [(ngModel)]="patientForm.statusCode" [disabled]="isViewMode()" [options]="patientStatusOptions" />
-                    </label>
+                    @if (patientForm.patientGuid) {
+                      <label>
+                        <span>Status</span>
+                        <input name="patientStatus" [value]="patientForm.statusName" readonly />
+                      </label>
+                    }
                     <label class="mobile-field" [class.invalid]="patientFieldInvalid(patientForm, 'mobileNumber')">
                       <span>Mobile *</span>
                       <div class="mobile-control">
@@ -295,10 +346,12 @@ type PatientDatePickerMode = 'calendar' | 'years';
                         <small class="validation-message">{{ patientFieldError(patientForm, 'firstName') }}</small>
                       }
                     </label>
+                    @if (drawerMode() !== 'create' || optionalDetails()) {
                     <label>
                       <span>Middle name</span>
                       <input name="middleName" [(ngModel)]="patientForm.middleName" [disabled]="isViewMode()" />
                     </label>
+                    }
                     <label [class.invalid]="patientFieldInvalid(patientForm, 'lastName')">
                       <span>Last name *</span>
                       <input name="lastName" [(ngModel)]="patientForm.lastName" [disabled]="isViewMode()" [attr.aria-invalid]="patientFieldInvalid(patientForm, 'lastName')" />
@@ -308,6 +361,11 @@ type PatientDatePickerMode = 'calendar' | 'years';
                     </label>
                     <label [class.invalid]="patientFieldInvalid(patientForm, 'dateOfBirth')">
                       <span>Date of birth *</span>
+                      @if (isRegistrationWorkspace && drawerMode() === 'create') {
+                        <input class="ac-input" type="date" name="quickDateOfBirth" autocomplete="bday"
+                          [ngModel]="patientForm.dateOfBirth || ''" (ngModelChange)="patientForm.dateOfBirth = $event || null"
+                          [max]="registrationDateLimit" [attr.aria-invalid]="patientFieldInvalid(patientForm, 'dateOfBirth')" />
+                      } @else {
                       <div class="date-picker-shell" [class.open]="patientDobPickerOpen()" [acDismissiblePopover]="patientDobPickerOpen()" (dismissPopover)="patientDobPickerOpen.set(false)">
                         <button
                           class="date-trigger"
@@ -371,14 +429,17 @@ type PatientDatePickerMode = 'calendar' | 'years';
                           </div>
                         }
                       </div>
+                      }
                       @if (patientFieldInvalid(patientForm, 'dateOfBirth')) {
                         <small class="validation-message">{{ patientFieldError(patientForm, 'dateOfBirth') }}</small>
                       }
                     </label>
+                    @if (drawerMode() !== 'create' || optionalDetails()) {
                     <label>
                       <span>Age</span>
                       <input [value]="displayFormAge(patientForm)" readonly disabled />
                     </label>
+                    }
                     <label [class.invalid]="patientFieldInvalid(patientForm, 'genderCode')">
                       <span>Gender *</span>
                       <ac-dropdown name="genderCode" [(ngModel)]="patientForm.genderCode" [disabled]="isViewMode()" [options]="patientGenderOptions" />
@@ -386,10 +447,12 @@ type PatientDatePickerMode = 'calendar' | 'years';
                         <small class="validation-message">{{ patientFieldError(patientForm, 'genderCode') }}</small>
                       }
                     </label>
+                    @if (drawerMode() !== 'create' || optionalDetails()) {
                     <label>
                       <span>Blood group</span>
                       <ac-dropdown name="bloodGroupCode" [(ngModel)]="patientForm.bloodGroupCode" [disabled]="isViewMode()" [options]="patientBloodGroupOptions" />
                     </label>
+                    }
                   </div>
                 </section>
 
@@ -417,6 +480,12 @@ type PatientDatePickerMode = 'calendar' | 'years';
                   </section>
                 }
 
+                @if (drawerMode() === 'create') {
+                  <button class="ac-btn ac-btn-secondary" type="button" [attr.aria-expanded]="optionalDetails()" (click)="optionalDetails.set(!optionalDetails())">
+                    {{ optionalDetails() ? 'Hide optional details' : 'Add optional details' }}
+                  </button>
+                }
+                @if (drawerMode() !== 'create' || optionalDetails()) {
                 <section class="ac-admin-form-section">
                   <div class="ac-admin-section-title">
                     <span class="material-symbols-rounded">contact_emergency</span>
@@ -532,6 +601,8 @@ type PatientDatePickerMode = 'calendar' | 'years';
                   </div>
                 </section>
 
+                }
+                @if (patientForm.patientGuid) {
                 <section class="system-panel">
                   <div>
                     <small>PatientId</small>
@@ -541,26 +612,185 @@ type PatientDatePickerMode = 'calendar' | 'years';
                     <small>Registration date</small>
                     <strong>{{ patientForm.patientGuid ? formatVisit(patientForm.createdDate || null) : 'Generated on save' }}</strong>
                   </div>
-                  <div>
-                    <small>Status</small>
-                    <strong>{{ patientForm.statusCode }}</strong>
+                </section>
+                }
+                }
+            </ng-template>
+
+            <ng-template #patientRegistrationActions>
+              @if (drawerMode() === 'create' && quickStep() === 1) {
+                <button class="ac-btn ac-btn-secondary" type="button" (click)="closeDrawer()">Cancel</button>
+                <button class="ac-btn ac-btn-primary" type="button" (click)="quickStep.set(2)">Add new patient</button>
+              } @else if (registeredPatient(); as registered) {
+                <button class="ac-btn" [class.ac-btn-secondary]="canCheckIn()" [class.ac-btn-primary]="!canCheckIn()" type="button" (click)="startCreate()">Register next patient</button>
+                @if (canCheckIn()) {
+                  <button class="ac-btn ac-btn-primary" type="button" (click)="continueToCheckIn(registered)">Check in to OPD</button>
+                }
+              } @else {
+                <button class="ac-btn ac-btn-secondary" type="button" [disabled]="saving()" (click)="drawerMode() === 'create' ? quickStep.set(1) : closeDrawer()">
+                  {{ drawerMode() === 'create' ? 'Back' : 'Cancel' }}
+                </button>
+                <button class="ac-btn ac-btn-primary" type="button" (click)="save()" [disabled]="isViewMode() || saving()">
+                  <span class="material-symbols-rounded" aria-hidden="true">save</span>{{ patientSaveLabel() }}
+                </button>
+              }
+            </ng-template>
+
+            @if (isRegistrationWorkspace && drawerMode() === 'create') {
+              <header class="page-header ac-workspace-head">
+                <div>
+                  <button type="button" class="ac-btn ac-btn-ghost" (click)="closeDrawer()">
+                    <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span> Patient registry
+                  </button>
+                  <h1 class="ac-page-title">Patient registration</h1>
+                </div>
+                @if (registrationBranch(); as branch) {
+                  <span class="ac-badge ac-badge-secondary">{{ branch.branchName }}</span>
+                }
+              </header>
+              <div class="reception-layout">
+                <section class="ac-card reception-card patient-details" aria-label="Patient details">
+                  <div class="reception-heading">
+                    <h2>Patient details</h2>
+                    @if (quickStep() === 2) {
+                      <button type="button" class="ac-btn ac-btn-ghost" [disabled]="saving()" (click)="quickStep.set(1)">Find existing patient</button>
+                    }
                   </div>
+                  <div class="ac-admin-drawer-content">
+                    <ng-container [ngTemplateOutlet]="patientRegistrationContent" />
+                  </div>
+                  @if (quickStep() === 1) {
+                    <div class="reception-actions">
+                      <button type="button" class="ac-btn ac-btn-primary" (click)="quickStep.set(2)">Add new patient</button>
+                    </div>
+                  }
+                </section>
+                <section class="ac-card reception-card visit-card" aria-labelledby="reception-visit-heading">
+                  <div class="reception-heading">
+                    <h2 id="reception-visit-heading">Visit</h2>
+                    @if (!visitResult() && canBookVisit()) {
+                      <button type="button" class="ac-btn ac-btn-ghost" (click)="loadVisitSlots()" [disabled]="visitSlotLoading() || visitLocked()">Refresh slots</button>
+                    }
+                  </div>
+                  @if (visitResult(); as visit) {
+                    <section class="reception-receipt" role="status">
+                      <strong>{{ visit.tokenNumber ? 'Checked in to OPD' : 'Appointment booked' }}</strong>
+                      @if (visit.tokenNumber) {
+                        <span class="visit-token">Token {{ visit.tokenNumber }}</span>
+                      }
+                      <span>{{ visit.reference }} · {{ visit.startsAt | date:'medium' }}</span>
+                    </section>
+                  } @else if (canBookVisit()) {
+                    @if (visitSlotLoading()) { <p role="status">Loading available slots…</p> }
+                    @if (visitSlotError()) { <p role="alert">{{ visitSlotError() }}</p> }
+                    @if (!visitSlotLoading() && !visitSlotError() && !visitSlots().length) {
+                      <p>No published doctor slots are available at this branch.</p>
+                    }
+                    <fieldset class="visit-fields" [disabled]="visitLocked() || saving()">
+                      <legend>Visit type</legend>
+                      <div class="visit-types">
+                        @for (type of visitTypes; track type.value) {
+                          @if (type.value !== 'WALK_IN' || canCheckIn()) {
+                            <button type="button" class="ac-btn ac-btn-secondary" [attr.aria-pressed]="visitType() === type.value" (click)="selectVisitType(type.value)">{{ type.label }}</button>
+                          }
+                        }
+                      </div>
+                      <label>
+                        <span>Department</span>
+                        <ac-dropdown ariaLabel="Department" [ngModel]="visitDepartment()" (ngModelChange)="selectVisitDepartment($event)" name="visitDepartment" [options]="visitDepartmentOptions()" />
+                      </label>
+                      <label>
+                        <span>Doctor</span>
+                        <ac-dropdown ariaLabel="Doctor" [ngModel]="visitDoctor()" (ngModelChange)="selectVisitDoctor($event)" name="visitDoctor" [options]="visitDoctorOptions()" [disabled]="!visitDepartment()" />
+                      </label>
+                      <label>
+                        <span>Available slot</span>
+                        <ac-dropdown ariaLabel="Available slot" [ngModel]="visitSlotId()" (ngModelChange)="visitSlotId.set($event || '')" name="visitSlot" [options]="visitSlotOptions()" [disabled]="!visitDoctor()" />
+                      </label>
+                      @if (selectedVisitSlot(); as slot) {
+                        <p class="visit-fee"><span>Consultation fee</span><strong>{{ slot.consultationFee | currency:'INR' }}</strong></p>
+                      }
+                    </fieldset>
+                  } @else {
+                    <p>To book a visit here, select a branch and use an account with appointment booking access.</p>
+                  }
+                  @if (visitError()) {
+                    <p class="visit-error" role="alert">{{ visitError() }}</p>
+                  }
+                  @if (quickStep() === 2 && !registeredPatient()) {
+                    <div class="reception-actions">
+                      @if (canBookVisit()) {
+                        <button type="button" class="ac-btn ac-btn-primary" (click)="save(true)" [disabled]="saving() || !selectedVisitSlot()">
+                          {{ saving() ? 'Saving…' : visitType() === 'WALK_IN' ? 'Register & generate token' : 'Register & book visit' }}
+                        </button>
+                      }
+                      <button type="button" class="ac-btn" [class.ac-btn-secondary]="canBookVisit()" [class.ac-btn-primary]="!canBookVisit()" (click)="save()" [disabled]="saving()">Save patient only</button>
+                    </div>
+                  }
+                  @if (registeredPatient(); as registered) {
+                    <div class="reception-actions">
+                      @if (canBookVisit() && !visitResult()) {
+                        <button type="button" class="ac-btn ac-btn-primary" (click)="saveVisit(registered)" [disabled]="visitSaving() || !selectedVisitSlot()">
+                          {{ visitSaving() ? 'Saving visit…' : visitError() ? 'Retry visit' : visitType() === 'WALK_IN' ? 'Generate token' : 'Book appointment' }}
+                        </button>
+                      }
+                      <button type="button" class="ac-btn ac-btn-secondary" (click)="startCreate()" [disabled]="visitSaving() || visitLocked()">Register next patient</button>
+                    </div>
+                  }
                 </section>
               </div>
+            } @else {
+            <ac-admin-drawer
+              [open]="drawerOpen()"
+              [busy]="saving()"
+              icon="clinical_notes"
+              [eyebrow]="drawerEyebrow()"
+              [title]="drawerTitle(patientForm)"
+              (closed)="closeDrawer()">
+              @if (drawerMode() !== 'create' && patientForm.patientGuid) {
+                <span drawer-summary class="ac-admin-pill">PRN {{ patientForm.medicalRecordNo }}</span>
+              }
 
-              <button drawer-actions class="ac-btn ac-btn-secondary" type="button" (click)="closeDrawer()">Cancel</button>
-              <button drawer-actions class="ac-btn ac-btn-primary" type="button" (click)="save()" [disabled]="isViewMode() || saving()">
-                <span class="material-symbols-rounded">save</span>
-                {{ patientSaveLabel() }}
-              </button>
-            </ac-admin-drawer>
+                <div drawer-body class="ac-admin-drawer-content"><ng-container [ngTemplateOutlet]="patientRegistrationContent" /></div>
+                <div class="quick-actions" drawer-actions><ng-container [ngTemplateOutlet]="patientRegistrationActions" /></div>
+              </ac-admin-drawer>
+            }
           }
         }
-      </section>
     </section>
   `,
   styles: `
     :host { display: block; height: 100%; min-height: 0; }
+    .patients.registration-workspace { height: auto; overflow: visible; }
+    .reception-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; gap: 16px; }
+    .reception-card { padding: 20px; min-width: 0; }
+    .reception-heading, .reception-actions, .visit-types { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .reception-heading { justify-content: space-between; margin-bottom: 16px; }
+    .reception-heading h2 { margin: 0; font-size: 16px; }
+    .reception-actions { margin-top: 16px; }
+    .visit-fields { display: grid; gap: 12px; padding: 0; border: 0; min-width: 0; margin: 0; }
+    .visit-fields legend { margin-bottom: 8px; }
+    .visit-fields label { display: grid; gap: 6px; min-width: 0; }
+    .visit-types button[aria-pressed='true'] { color: var(--ac-primary); background: var(--ac-primary-light); border-color: var(--ac-primary); }
+    .visit-fee { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--ac-border); padding-top: 12px; }
+    .reception-receipt { display: grid; gap: 8px; padding: 12px; border-radius: var(--ac-r); background: var(--ac-success-light); color: var(--ac-success-text); }
+    .visit-token { font-size: 22px; font-weight: 700; }
+    .visit-error { color: var(--ac-error-text); }
+    @media (max-width: 960px) {
+      .reception-layout { grid-template-columns: minmax(0, 1fr); }
+      .reception-card { padding: 16px; }
+      .reception-actions .ac-btn, .visit-types .ac-btn { min-height: 44px; }
+    }
+    .registration-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .registration-steps li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 8px; border-radius: var(--ac-r-sm); color: var(--ac-muted); }
+    .registration-steps li[aria-current] { color: var(--ac-primary); background: var(--ac-primary-light); font-weight: 650; }
+    .registration-steps li span { font-variant-numeric: tabular-nums; }
+    .quick-lookup { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-top: 12px; }
+    .quick-lookup label { flex: 1 1 210px; }
+    .quick-patient { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--ac-border); }
+    .quick-patient span { display: block; color: var(--ac-muted); margin-top: 4px; }
+    .quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .registration-done { display: grid; gap: 8px; }
     .patients { height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 10px; }
     .page-header { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .page-desc { font-size: 13px; line-height: 1.35; color: var(--ac-muted); margin-top: 2px; max-width: 620px; }
@@ -1002,6 +1232,55 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   protected readonly initialLoading = signal(true);
   protected readonly saving = signal(false);
   protected readonly drawerOpen = signal(false);
+  protected readonly registrationSteps = ['Find', 'Details', 'Done'];
+  protected readonly registrationDateLimit = inputDateValue(new Date());
+  protected readonly quickStep = signal(1);
+  protected readonly registeredPatient = signal<PatientSummary | null>(null);
+  protected readonly optionalDetails = signal(false);
+  protected readonly quickSearch = signal('');
+  protected readonly quickSearching = signal(false);
+  protected readonly quickSearchCompleted = signal(false);
+  protected readonly quickSearchError = signal('');
+  protected readonly quickMatches = signal<PatientSummary[]>([]);
+  private quickSearchRevision = 0;
+  private readonly auth = inject(AuthStore);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly isRegistrationWorkspace = this.route.snapshot.data['registrationWorkspace'] === true;
+  private readonly reception = inject(ReceptionVisitService);
+  protected readonly visitTypes: { label: string; value: ReceptionVisitType }[] = [
+    { label: 'Walk-in', value: 'WALK_IN' },
+    { label: 'Appointment', value: 'NEW_CONSULTATION' },
+    { label: 'Follow-up', value: 'FOLLOW_UP' }
+  ];
+  protected readonly visitSlots = signal<ReceptionSlot[]>([]);
+  protected readonly visitSlotLoading = signal(false);
+  protected readonly visitSlotError = signal('');
+  protected readonly visitType = signal<ReceptionVisitType>('WALK_IN');
+  protected readonly visitDepartment = signal('');
+  protected readonly visitDoctor = signal('');
+  protected readonly visitSlotId = signal('');
+  protected readonly visitResult = signal<ReceptionVisitResult | null>(null);
+  protected readonly visitSaving = signal(false);
+  protected readonly visitError = signal('');
+  protected readonly visitLocked = signal(false);
+  protected readonly usingExistingPatient = signal(false);
+  private visitSearchRevision = 0;
+  private pendingVisit: ReceptionVisitRequest | null = null;
+  private registrationBranchCode: string | null = null;
+  private saveWithVisit = false;
+  protected readonly selectedVisitSlot = computed(() => this.visitSlots().find(slot => slot.slotId === this.visitSlotId()));
+  private readonly eligibleVisitSlots = computed(() => this.visitSlots().filter(slot =>
+    this.visitType() === 'WALK_IN' ? slot.today : Date.parse(slot.startsAt) > Date.now()));
+  protected readonly visitDepartmentOptions = computed(() => [
+    ...new Set(this.eligibleVisitSlots().map(slot => slot.departmentName))
+  ].sort().map(name => ({ label: name, value: name })));
+  protected readonly visitDoctorOptions = computed(() => [
+    ...new Map(this.eligibleVisitSlots().filter(slot => slot.departmentName === this.visitDepartment())
+      .map(slot => [slot.doctorId, { label: slot.doctorName, value: slot.doctorId }])).values()
+  ]);
+  protected readonly visitSlotOptions = computed(() => this.eligibleVisitSlots()
+    .filter(slot => slot.doctorId === this.visitDoctor() && slot.departmentName === this.visitDepartment())
+    .map(slot => ({ label: new Date(slot.startsAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), value: slot.slotId })));
   protected readonly drawerMode = signal<PatientDrawerMode>('view');
   protected readonly countryDropdownOpen = signal(false);
   protected readonly patientDobPickerOpen = signal(false);
@@ -1032,7 +1311,6 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   ];
 
   protected readonly bloodGroupOptions = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-  protected readonly patientStatusOptions: DropdownOption<string>[] = this.statusOptions.filter(option => option.value !== '');
   protected readonly patientGenderOptions: DropdownOption<string | null>[] = [
     { label: 'Select gender', value: null },
     ...this.genderOptions.filter(option => option.value !== '')
@@ -1072,7 +1350,20 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
 
     if (branchCode !== this.lastBranchCode) {
       this.lastBranchCode = branchCode;
-      untracked(() => void this.loadPatients(1));
+      untracked(() => {
+        if (this.isRegistrationWorkspace) {
+          this.updateQuickSearch('');
+          if (!this.registeredPatient() && !this.saving() && !this.visitSaving()) {
+            this.registrationBranchCode = branchCode;
+            this.selectVisitDepartment('');
+            void this.loadVisitSlots();
+          } else if (this.registrationBranchCode !== branchCode) {
+            this.visitError.set('Switch back to the original branch to continue this visit.');
+          }
+        } else {
+          void this.loadPatients(1);
+        }
+      });
     }
   });
 
@@ -1082,7 +1373,16 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
       await this.branchContext.loadBranches();
       this.lastBranchCode = this.branchContext.selectedBranchCode();
       this.branchReloadReady = true;
+      if (this.isRegistrationWorkspace) {
+        this.startCreate();
+        return;
+      }
       await this.loadPatients();
+      const query = this.route.snapshot.queryParamMap;
+      const patientGuid = query.get('patientGuid');
+      if (query.get('action') === 'edit' && patientGuid && this.canEditPatient()) {
+        await this.openPatient({ patientGuid }, 'edit');
+      }
     } finally {
       this.initialLoading.set(false);
     }
@@ -1150,7 +1450,171 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     }
   }
 
+  protected canRegister(): boolean {
+    return this.auth.hasPermission('Patients.Create');
+  }
+
+  protected canEditPatient(): boolean {
+    return this.auth.hasPermission('Patients.Edit');
+  }
+
+  protected canCheckIn(): boolean {
+    return this.auth.hasPermission('Appointments.View') && this.auth.hasPermission('Appointments.Edit');
+  }
+
+  protected async continueToCheckIn(patient: PatientSummary): Promise<void> {
+    if (!this.canCheckIn()) return;
+    await this.router.navigate(['/appointments'], { queryParams: { patientGuid: patient.patientGuid, action: 'check-in' } });
+  }
+
+  protected updateQuickSearch(value: string): void {
+    ++this.quickSearchRevision;
+    this.quickSearch.set(value);
+    this.quickMatches.set([]);
+    this.quickSearching.set(false);
+    this.quickSearchCompleted.set(false);
+    this.quickSearchError.set('');
+  }
+
+  protected async findRegistrationPatients(): Promise<void> {
+    const query = this.quickSearch().trim();
+    if (query.length < 2 || this.quickSearching()) return;
+
+    const revision = ++this.quickSearchRevision;
+    const branch = this.branchContext.selectedBranchCode();
+    this.quickSearching.set(true);
+    this.quickSearchError.set('');
+    try {
+      const response = await this.service.search(query, '', '', branch ?? '', '', 1, 10);
+      if (revision !== this.quickSearchRevision || branch !== this.branchContext.selectedBranchCode()) return;
+      if (!response.success || !response.data) {
+        this.quickSearchError.set(getApiErrorMessage(response, 'Patient lookup failed. Try again.'));
+        return;
+      }
+      this.quickMatches.set(response.data.patients);
+      this.quickSearchCompleted.set(true);
+    } catch {
+      if (revision === this.quickSearchRevision) this.quickSearchError.set('Patient lookup failed. Try again.');
+    } finally {
+      if (revision === this.quickSearchRevision) this.quickSearching.set(false);
+    }
+  }
+
+  protected openRegistration(): void {
+    if (this.canRegister()) void this.router.navigate(['/patients/register']);
+  }
+
+  protected registrationBranch() {
+    return this.branchContext.selectedBranch();
+  }
+
+  protected canBookVisit(): boolean {
+    return !!this.registrationBranch() && this.auth.hasPermission('Appointments.View') && this.auth.hasPermission('Appointments.Create');
+  }
+
+  protected selectVisitType(value: ReceptionVisitType): void {
+    this.visitType.set(value);
+    this.selectVisitDepartment('');
+  }
+
+  protected selectVisitDepartment(value: string | null): void {
+    this.visitDepartment.set(value ?? '');
+    this.selectVisitDoctor('');
+  }
+
+  protected selectVisitDoctor(value: string | null): void {
+    this.visitDoctor.set(value ?? '');
+    this.visitSlotId.set('');
+  }
+
+  protected async loadVisitSlots(): Promise<void> {
+    const revision = ++this.visitSearchRevision;
+    const branch = this.branchContext.selectedBranchCode();
+    if (!this.canBookVisit()) {
+      this.visitSlots.set([]);
+      this.visitSlotLoading.set(false);
+      return;
+    }
+    this.visitSlotLoading.set(true);
+    this.visitSlotError.set('');
+    try {
+      const response = await this.reception.slots();
+      if (revision !== this.visitSearchRevision || branch !== this.branchContext.selectedBranchCode()) return;
+      if (!response.success || !response.data) throw new Error('Slots unavailable');
+      this.visitSlots.set(response.data);
+      if (!this.selectedVisitSlot()) this.visitSlotId.set('');
+    } catch {
+      if (revision !== this.visitSearchRevision) return;
+      this.visitSlots.set([]);
+      this.visitSlotId.set('');
+      this.visitSlotError.set('Unable to load visit slots. Refresh slots to try again.');
+    } finally {
+      if (revision === this.visitSearchRevision) this.visitSlotLoading.set(false);
+    }
+  }
+
+  protected usePatientForVisit(patient: PatientSummary): void {
+    if (!this.canBookVisit()) return;
+    this.registeredPatient.set(patient);
+    this.usingExistingPatient.set(true);
+    this.quickStep.set(3);
+  }
+
+  protected completeRegisteredProfile(patient: PatientSummary): void {
+    if (!this.canEditPatient()) return;
+    void this.router.navigate(['/patients'], { queryParams: { action: 'edit', patientGuid: patient.patientGuid } });
+  }
+
+  protected async saveVisit(patient: PatientSummary): Promise<void> {
+    const slot = this.selectedVisitSlot();
+    if (this.visitSaving() || this.visitResult() || !slot || !this.canBookVisit()) return;
+    if (this.registrationBranchCode !== this.branchContext.selectedBranchCode()) {
+      this.visitError.set('Switch back to the original branch to continue this visit.');
+      return;
+    }
+    if (this.visitType() === 'WALK_IN' && !this.canCheckIn()) return;
+    const command = this.pendingVisit ??= {
+      commandId: crypto.randomUUID(), patientId: patient.patientGuid, slotId: slot.slotId, visitType: this.visitType()
+    };
+    this.visitSaving.set(true);
+    this.visitLocked.set(true);
+    this.visitError.set('');
+    try {
+      const response = await this.reception.save(command);
+      if (!response.success || !response.data) {
+        if ([400, 403, 404, 409, 422].includes(response.statusCode)) {
+          this.pendingVisit = null;
+          this.visitLocked.set(false);
+          this.visitError.set('The visit could not be saved. Review existing bookings or choose another slot.');
+          await this.loadVisitSlots();
+        } else {
+          this.visitError.set('The patient is saved. Retry this visit to confirm whether it was booked.');
+        }
+        return;
+      }
+      this.visitResult.set(response.data);
+      this.visitLocked.set(false);
+      this.pendingVisit = null;
+    } catch {
+      this.visitError.set('The patient is saved. Retry this visit to confirm whether it was booked.');
+    } finally {
+      this.visitSaving.set(false);
+    }
+  }
+
   protected startCreate(): void {
+    if (!this.canRegister() || this.saving() || this.visitSaving() || this.visitLocked()) return;
+    this.registrationBranchCode = this.branchContext.selectedBranchCode();
+    this.usingExistingPatient.set(false);
+    this.visitResult.set(null);
+    this.pendingVisit = null;
+    this.visitError.set('');
+    this.selectVisitType(this.canCheckIn() ? 'WALK_IN' : 'NEW_CONSULTATION');
+    if (this.isRegistrationWorkspace) void this.loadVisitSlots();
+    this.updateQuickSearch('');
+    this.registeredPatient.set(null);
+    this.quickStep.set(this.isRegistrationWorkspace ? 2 : 1);
+    this.optionalDetails.set(false);
     this.duplicateMatches.set([]);
     this.duplicateOverride.set(false);
     this.patientFormSubmitted.set(false);
@@ -1176,13 +1640,15 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     await this.router.navigate(['/ipd'], { queryParams: { patientGuid: patient.patientGuid, mrn: patient.medicalRecordNo, action: 'admit' } });
   }
 
-  protected async openPatient(patient: PatientSummary, mode: PatientDrawerMode): Promise<void> {
+  protected async openPatient(patient: Pick<PatientSummary, 'patientGuid'>, mode: PatientDrawerMode): Promise<void> {
+    if (mode === 'edit' && !this.canEditPatient()) return;
     const response = await this.service.get(patient.patientGuid);
     if (!response.success || !response.data) {
       this.toast.error('Unable to open patient', getApiErrorMessage(response, 'Patient API failed'));
       return;
     }
 
+    this.registeredPatient.set(null);
     this.form.set(mapProfileToForm(response.data));
     this.patientFormSubmitted.set(false);
     this.drawerMode.set(mode);
@@ -1190,6 +1656,13 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   }
 
   protected closeDrawer(): void {
+    if (this.saving() || this.visitSaving()) return;
+    if (this.isRegistrationWorkspace) {
+      void this.router.navigate(['/patients']);
+      return;
+    }
+    this.updateQuickSearch('');
+    this.registeredPatient.set(null);
     this.countryDropdownOpen.set(false);
     this.duplicateMatches.set([]);
     this.duplicateOverride.set(false);
@@ -1233,11 +1706,20 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
     return getPatientFieldError(patient, field)?.message ?? '';
   }
 
-  protected async save(): Promise<void> {
-    if (this.isViewMode() || this.saving()) {
+  protected async save(addVisit = false): Promise<void> {
+    if (this.isViewMode() || this.saving() || this.registeredPatient() || (this.drawerMode() === 'create' ? !this.canRegister() || this.quickStep() !== 2 : !this.canEditPatient())) {
       return;
     }
 
+    if (this.drawerMode() === 'create' && (!this.registrationBranch() ||
+      this.registrationBranchCode !== this.branchContext.selectedBranchCode())) {
+      this.toast.warning('Select a branch', 'Choose the branch where the patient is being registered.');
+      return;
+    }
+    if (addVisit && !this.selectedVisitSlot()) return;
+    this.saveWithVisit = addVisit;
+    const override = this.duplicateOverride();
+    this.duplicateOverride.set(false);
     this.patientFormSubmitted.set(true);
     if (!this.canSave(this.form())) {
       this.focusFirstInvalidPatientField();
@@ -1247,16 +1729,24 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
 
     this.saving.set(true);
     try {
-      const patient = this.form();
-      if (!patient.patientGuid && !this.duplicateOverride()) {
+      const patient = { ...this.form() };
+      if (!patient.patientGuid && !override) {
         const duplicateResponse = await this.service.checkDuplicates(patient);
-        if (duplicateResponse.success && duplicateResponse.data?.matches.length) {
+        if (!duplicateResponse.success || !duplicateResponse.data) {
+          this.toast.error('Unable to check for existing patients', getApiErrorMessage(duplicateResponse, 'Try again before registering.'));
+          return;
+        }
+        if (duplicateResponse.data.matches.length) {
           this.duplicateMatches.set(duplicateResponse.data.matches);
           this.toast.warning('Possible duplicate found', 'Review existing patients before continuing.');
           return;
         }
       }
 
+      if (!patient.patientGuid && this.registrationBranchCode !== this.branchContext.selectedBranchCode()) {
+        this.toast.warning('Branch changed', 'Confirm the registration branch and try again.');
+        return;
+      }
       const response = patient.patientGuid
         ? await this.service.update(patient)
         : await this.service.create(patient);
@@ -1270,7 +1760,13 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
       this.form.set(mapProfileToForm(response.data));
       this.upsertPatient(response.data, wasCreate);
       this.patientFormSubmitted.set(false);
-      this.drawerOpen.set(false);
+      if (wasCreate) {
+        this.registeredPatient.set(response.data);
+        this.quickStep.set(3);
+        if (addVisit) await this.saveVisit(response.data);
+      } else {
+        this.drawerOpen.set(false);
+      }
       this.toast.success('Patient saved', wasCreate ? `PRN: ${response.data.medicalRecordNo}` : undefined);
     } finally {
       this.saving.set(false);
@@ -1278,14 +1774,13 @@ export class PatientListPageComponent implements OnInit, OnDestroy {
   }
 
   protected async openDuplicate(match: PatientDuplicate): Promise<void> {
-    this.closeDrawer();
     await this.router.navigate(['/patients', match.patientGuid]);
   }
 
   protected async continueRegistration(): Promise<void> {
     this.duplicateOverride.set(true);
     this.duplicateMatches.set([]);
-    await this.save();
+    await this.save(this.saveWithVisit);
   }
 
   private focusFirstInvalidPatientField(): void {
@@ -1578,7 +2073,7 @@ function createEmptyPatient(): PatientForm {
     nationalId: '',
     insuranceProvider: '',
     insuranceNumber: '',
-    statusCode: 'REGISTERED',
+    statusName: '',
     createdDate: null,
     rowVersion: null
   };
@@ -1614,7 +2109,7 @@ function mapProfileToForm(patient: PatientSummary): PatientForm {
     nationalId: patient.nationalId ?? '',
     insuranceProvider: patient.insuranceProvider ?? '',
     insuranceNumber: patient.insuranceNumber ?? '',
-    statusCode: patient.statusCode || 'REGISTERED',
+    statusName: patient.careStatusName || patient.statusName || 'Registered',
     createdDate: patient.createdDate,
     rowVersion: patient.rowVersion
   };

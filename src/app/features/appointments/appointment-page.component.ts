@@ -6,6 +6,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, On
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BranchContextService } from '../../core/context/branch-context.service';
+import { AuthStore } from '../../core/auth/auth.store';
 import { getApiErrorMessage } from '../../core/http/api-error-message';
 import { AcAdminDrawerComponent } from '../../shared/ui/admin-drawer/admin-drawer.component';
 import { DialogService } from '../../shared/ui/dialog/dialog.service';
@@ -77,7 +78,7 @@ import { AppointmentManagementService } from './appointment-management.service';
           <div class="toolbar-filters">
             <div class="search-field">
               <span class="material-symbols-rounded">search</span>
-              <input type="text" name="appointmentSearch" [(ngModel)]="searchQuery" placeholder="Search patient, MRN, doctor, reason..." />
+              <input type="text" name="appointmentSearch" [(ngModel)]="searchQuery" placeholder="Search patient, PRN, doctor, reason..." />
             </div>
             <ac-dropdown name="doctorFilter" [(ngModel)]="doctorFilter" [options]="doctorFilterOptions()" />
             <button class="filter-toggle" type="button" [class.active]="showCalendarFilters() || activeFilterCount() > 0" [attr.aria-expanded]="showCalendarFilters()" (click)="showCalendarFilters.set(!showCalendarFilters())"><span class="material-symbols-rounded">tune</span> Filters @if (activeFilterCount()) { <span>{{ activeFilterCount() }}</span> }</button>
@@ -225,7 +226,7 @@ import { AppointmentManagementService } from './appointment-management.service';
                 </button>
               </div>
               <div class="details-grid">
-                <span><small>MRN</small><strong>{{ appointment.patientMrn }}</strong></span>
+                <span><small>PRN</small><strong>{{ appointment.patientMrn }}</strong></span>
                 <span><small>Doctor</small><strong>{{ appointment.doctorName }}</strong></span>
                 <span><small>Date & time</small><strong>{{ formatDateTime(appointment.startsAt) }}</strong></span>
                 <span><small>Status</small><strong>{{ statusLabel(appointment.statusCode) }}</strong></span>
@@ -968,7 +969,7 @@ export class AppointmentPageComponent implements OnInit, OnDestroy {
     this.initialLoading.set(true);
     try {
       await this.reload();
-      this.applyRouteContext();
+      await this.applyRouteContext();
     } finally {
       this.initialLoading.set(false);
     }
@@ -1045,6 +1046,7 @@ export class AppointmentPageComponent implements OnInit, OnDestroy {
   }
 
   protected closeDrawer(): void {
+    this.checkInAfterCreate = false;
     this.drawerOpen.set(false);
     this.form.set(createEmptyAppointmentForm());
   }
@@ -1065,6 +1067,7 @@ export class AppointmentPageComponent implements OnInit, OnDestroy {
   }
 
   protected async save(): Promise<void> {
+    if (this.saving()) return;
     if (!this.canSave()) {
       const current = this.form();
       if (current.patientId && current.branchName && current.departmentName && current.doctorId && current.appointmentDate && current.appointmentTime) {
@@ -1099,9 +1102,15 @@ export class AppointmentPageComponent implements OnInit, OnDestroy {
         return;
       }
 
-      this.upsertAppointment(response.data);
+      const saved = response.data;
+      const openCheckIn = !current.appointmentId && this.checkInAfterCreate;
+      this.upsertAppointment(saved);
       this.closeDrawer();
       this.toast.success(current.appointmentId ? 'Appointment updated' : 'Appointment created');
+      if (openCheckIn) {
+        const appointment = this.appointmentViewModels().find(item => item.id === saved.id);
+        if (appointment) await this.openCheckIn(appointment);
+      }
     } finally {
       this.saving.set(false);
     }
@@ -1476,8 +1485,16 @@ export class AppointmentPageComponent implements OnInit, OnDestroy {
     this.selectedAppointment.set(this.appointmentViewModels().find(item => item.id === selectedId) ?? null);
   }
 
-  private applyRouteContext(): void {
+  private readonly auth = inject(AuthStore);
+  private checkInAfterCreate = false;
+
+  private async applyRouteContext(): Promise<void> {
     const query = this.route.snapshot.queryParamMap;
+    const patientGuid = query.get('patientGuid');
+    if (query.get('action') === 'check-in' && patientGuid && this.auth.hasPermission('Appointments.Edit')) {
+      await this.openPatientCheckIn(patientGuid, query.get('appointmentId'));
+      return;
+    }
     if (query.get('action') !== 'create') {
       return;
     }
@@ -1488,6 +1505,54 @@ export class AppointmentPageComponent implements OnInit, OnDestroy {
     form.appointmentDate = this.calendarDate;
     this.form.set(form);
     this.drawerOpen.set(true);
+  }
+
+  private async openPatientCheckIn(patientGuid: string, appointmentId: string | null): Promise<void> {
+    try {
+      const response = await this.patientService.get(patientGuid, 'summary');
+      if (!response.success || !response.data) {
+        this.toast.error('Unable to open check-in', 'Open the patient again to retry.');
+        return;
+      }
+      const patient = response.data;
+      if (!this.patients().some(item => item.patientGuid === patientGuid)) {
+        this.patients.update(rows => [patient, ...rows]);
+      }
+      this.patientFilter = patientGuid;
+      this.viewMode.set('list');
+
+      const selectable = ['BOOKED', 'SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'WAITING'];
+      const linked = patient.appointments.filter(item =>
+        appointmentId ? item.recordGuid === appointmentId
+          : dateKey(item.eventDate) === todayInputValue() && selectable.includes(item.statusCode.toUpperCase()));
+      for (const { recordGuid } of linked) {
+        if (this.appointments().some(item => item.id === recordGuid)) continue;
+        const detail = await this.appointmentService.get(recordGuid);
+        if (!detail.success || detail.data?.patientId !== patientGuid) {
+          this.toast.error('Unable to verify the booking', 'Retry check-in before creating another appointment.');
+          return;
+        }
+        this.upsertAppointment(detail.data);
+      }
+
+      const eligible = this.appointmentViewModels().filter(item => item.patientId === patientGuid && this.canManageCheckIn(item) &&
+        (appointmentId ? item.id === appointmentId : dateKey(item.startsAt) === todayInputValue()));
+      if (eligible.length === 1) {
+        await this.openCheckIn(eligible[0]);
+      } else if (eligible.length > 1) {
+        this.toast.info('Choose the appointment', 'This patient has more than one appointment to check in.');
+      } else if (linked.length || appointmentId) {
+        this.toast.warning('Check-in unavailable', 'Review the appointment or open the current visit.');
+      } else if (this.auth.hasPermission('Appointments.Create') && this.branchContext.selectedBranch()) {
+        this.checkInAfterCreate = true;
+        this.form.set({ ...createEmptyAppointmentForm(), patientId: patientGuid, branchName: this.branchContext.selectedBranch()!.branchName });
+        this.drawerOpen.set(true);
+      } else {
+        this.toast.warning('No appointment to check in', 'An appointment and an assigned branch are required.');
+      }
+    } catch {
+      this.toast.error('Unable to open check-in', 'The patient remains registered. Retry check-in from the patient record.');
+    }
   }
 }
 

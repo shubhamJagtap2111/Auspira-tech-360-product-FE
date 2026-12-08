@@ -39,8 +39,8 @@ export class PatientManagementService {
     return firstValueFrom(this.api.get<PatientApiResponse<PatientRegistry>>(`/patients?${query.toString()}`));
   }
 
-  get(patientGuid: string): Promise<PatientApiResponse<PatientProfile>> {
-    return firstValueFrom(this.api.get<PatientApiResponse<PatientProfile>>(`/patients/${patientGuid}`));
+  get(patientGuid: string, view?: 'summary'): Promise<PatientApiResponse<PatientProfile>> {
+    return firstValueFrom(this.api.get<PatientApiResponse<PatientProfile>>(`/patients/${patientGuid}${view === 'summary' ? '?view=summary' : ''}`));
   }
 
   async prescriptionDocument(patientGuid:string,prescriptionId:string):Promise<PatientApiResponse<import('./patient-prescription-document').SavedPatientPrescription>> {
@@ -166,7 +166,6 @@ function createPayload(patient: PatientForm, includeMedicalRecordNo: boolean, br
     insuranceProvider: patient.insuranceProvider.trim() || null,
     insuranceNumber: patient.insuranceNumber.trim() || null,
     branchCode: branchCode || null,
-    statusCode: patient.statusCode || 'REGISTERED',
     rowVersion: patient.rowVersion || null
   };
 }

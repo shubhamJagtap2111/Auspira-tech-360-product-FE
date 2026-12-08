@@ -67,7 +67,7 @@ interface IpdDetailTabItem {
       </article>
     </ng-template>
     <ng-template #patientFilters>
-      <div class="ipd-patient-toolbar"><label class="search-field"><span class="material-symbols-rounded" aria-hidden="true">search</span><input type="search" aria-label="Find an inpatient" [ngModel]="activeSearchQuery()" (ngModelChange)="activeSearchQuery.set($event)" placeholder="Name, MRN, bed, or admission number" /></label><ac-dropdown name="wardBoardFilter" ariaLabel="Filter ward" [ngModel]="activeWardFilter()" (ngModelChange)="activeWardFilter.set($event)" [options]="activeWardOptions()" /><button type="button" class="ac-btn ac-btn-secondary" [attr.aria-expanded]="patientFiltersOpen()" (click)="patientFiltersOpen.set(!patientFiltersOpen())"><span class="material-symbols-rounded" aria-hidden="true">tune</span>Filters{{ extraFilterCount() ? ' (' + extraFilterCount() + ')' : '' }}</button></div>
+      <div class="ipd-patient-toolbar"><label class="search-field"><span class="material-symbols-rounded" aria-hidden="true">search</span><input type="search" aria-label="Find an inpatient" [ngModel]="activeSearchQuery()" (ngModelChange)="activeSearchQuery.set($event)" placeholder="Name, PRN, bed, or admission number" /></label><ac-dropdown name="wardBoardFilter" ariaLabel="Filter ward" [ngModel]="activeWardFilter()" (ngModelChange)="activeWardFilter.set($event)" [options]="activeWardOptions()" /><button type="button" class="ac-btn ac-btn-secondary" [attr.aria-expanded]="patientFiltersOpen()" (click)="patientFiltersOpen.set(!patientFiltersOpen())"><span class="material-symbols-rounded" aria-hidden="true">tune</span>Filters{{ extraFilterCount() ? ' (' + extraFilterCount() + ')' : '' }}</button></div>
       @if (patientFiltersOpen()) { <div class="ipd-extra-filters"><ac-dropdown name="boardDoctor" ariaLabel="Filter doctor" [ngModel]="activeDoctorFilter()" (ngModelChange)="activeDoctorFilter.set($event)" [options]="activeDoctorOptions()" /><ac-dropdown name="boardDepartment" ariaLabel="Filter department" [ngModel]="activeDepartmentFilter()" (ngModelChange)="activeDepartmentFilter.set($event)" [options]="activeDepartmentOptions()" /><ac-dropdown name="boardPriority" ariaLabel="Filter priority" [ngModel]="activePriorityFilter()" (ngModelChange)="activePriorityFilter.set($event)" [options]="activePriorityOptions()" /><button class="link-btn" type="button" (click)="resetPatientFilters()">Clear filters</button></div> }
       <div class="ipd-view-chips" aria-label="Patient work lists">@for (view of patientViews; track view.key) { <button type="button" [class.active]="patientView() === view.key" [attr.aria-pressed]="patientView() === view.key" (click)="patientView.set(view.key)">{{ view.label }}<span>{{ patientViewCount(view.key) }}</span></button> }</div>
     </ng-template>
@@ -160,7 +160,7 @@ interface IpdDetailTabItem {
                 <div class="admission-filters">
                   <div class="search-field">
                     <span class="material-symbols-rounded">search</span>
-                    <input type="text" [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" placeholder="Search patient, MRN, or admission ID" />
+                    <input type="text" [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" placeholder="Search patient, PRN, or admission ID" />
                   </div>
                   <ac-dropdown name="admissionStatus" [ngModel]="admissionStatusFilter()" (ngModelChange)="admissionStatusFilter.set($event)" [options]="statusFilterOptions" />
                   <ac-dropdown name="admissionWard" [ngModel]="admissionWardFilter()" (ngModelChange)="admissionWardFilter.set($event)" [options]="wardFilterOptions()" />
@@ -988,7 +988,7 @@ interface IpdDetailTabItem {
                   </div>
                   <div class="care-summary">
                     <span><b>Doctor</b>{{ selected.doctorName || '-' }}</span>
-                    <span><b>MRN</b>{{ selected.medicalRecordNo || '-' }}</span>
+                    <span><b>PRN</b>{{ selected.medicalRecordNo || '-' }}</span>
                     <span><b>Stay</b>{{ selected.stayDays || 0 }} days</span>
                   </div>
                   <div class="inline-actions">
@@ -3493,7 +3493,7 @@ export class IpdPageComponent implements OnInit, OnDestroy {
     }
 
     const csv = [
-      ['Patient', 'MRN', 'Doctor', 'Ward', 'Bed', 'Status', 'Stay Days'].join(','),
+      ['Patient', 'PRN', 'Doctor', 'Ward', 'Bed', 'Status', 'Stay Days'].join(','),
       ...rows.map(row => [row.patientName, row.medicalRecordNo, row.doctorName, row.wardName, row.bedNo, statusText(row.statusCode), row.stayDays]
         .map(value => `"${String(value).replace(/"/g, '""')}"`).join(','))
     ].join('\n');

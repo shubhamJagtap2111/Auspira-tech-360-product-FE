@@ -277,7 +277,7 @@ export class StoresWorkspaceComponent {
   protected async searchPatients() {
     const query = this.patientSearch.trim();
     if (query.length < 2) {
-      this.error.set('Enter at least two characters of the patient name or MRN.');
+      this.error.set('Enter at least two characters of the patient name or PRN.');
       return;
     }
     this.error.set('');

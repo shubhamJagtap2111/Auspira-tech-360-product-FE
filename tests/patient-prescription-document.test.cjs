@@ -10,3 +10,7 @@ test('patient prescription uses saved OPD clinical fields and authoritative doct
 test('same shared document preserves medication columns and escapes patient content',()=>{const p=map({...patient,fullName:'<script>alert(1)</script>'},saved,null,'Hospital',legacy);const html=render(p,false,options());assert.ok(html.includes('Medicine / Strength'));assert.ok(html.includes('3 days'));assert.ok(html.includes('After food'));assert.ok(html.includes('Dr. Shree'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('<script>'));});
 test('a later clinical prescription does not replace the requested historical one',()=>{const p=map(patient,{...saved,clinicalData:JSON.stringify({...clinical,prescriptionId:'other-rx'})},null,'Hospital',legacy);assert.equal(p.medicines.length,0);});
 test('vitals and investigations respect the OPD inclusion choices',()=>{const p=map(patient,{...saved,clinicalData:JSON.stringify({...clinical,includeVitalsInPrescription:false,includeInvestigationsInPrescription:false})},null,'Hospital',legacy);assert.equal(p.vitals.length,0);assert.equal(p.investigations.length,0);});
+test('prescription labels the patient identifier PRN and preserves its stored value', () => {
+  const document = map(patient, saved, null, 'Hospital', legacy);
+  assert.match(render(document, false, options()), /<small>PRN<\/small><strong>MRN-002<\/strong>/);
+});

@@ -92,7 +92,7 @@ const medicationForms: StoreForm[] = [
     fields:[session,select('medicationId','Session medication','medications'),choice('status','Clinical decision',['ACTIVE','ON_HOLD','STOPPED']),reason]},
   {key:'medicationWitness',tab:'medications',title:'Independently verify patient and medication',permission:'Allied.Deliver',
     path:'/allied/sessions/{sessionId}/medications/{medicationId}/witness',versionFrom:'medications',versionKey:'medicationId',
-    fields:[session,select('medicationId','Session medication','medications'),field('patientMrn','Verified MRN'),field('patientName','Verified patient name'),reason]},
+    fields:[session,select('medicationId','Session medication','medications'),field('patientMrn','Verified PRN'),field('patientName','Verified patient name'),reason]},
   {key:'administer',tab:'medications',title:'Record session medication administration',permission:'Allied.Deliver',
     path:'/allied/sessions/{sessionId}/medications/{medicationId}/administrations',versionFrom:'medications',versionKey:'medicationId',
     fields:[session,select('medicationId','Session medication','medications'),choice('outcome','Outcome',['GIVEN','HELD','OMITTED','REFUSED']),

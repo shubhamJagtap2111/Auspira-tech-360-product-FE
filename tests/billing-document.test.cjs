@@ -7,3 +7,6 @@ test('receipt distinguishes this payment from invoice totals and balance',()=>{c
 test('INR words use lakh/crore grouping and correct paise rounding',()=>{assert.equal(words(1300),'Rupees One Thousand Three Hundred Only');assert.equal(words(123456.78),'Rupees One Lakh Twenty Three Thousand Four Hundred Fifty Six and Seventy Eight Paise Only');assert.equal(words(99.999),'Rupees One Hundred Only');assert.equal(words(0),'Rupees Zero Only');});
 test('print layout uses A4, repeated table headers, no fixed overlapping footer, and escapes records',()=>{const html=render(header,{...detail,items:[{...detail.items[0],description:'<script>alert(1)</script>'}]},receipt);assert.ok(html.includes('size:A4'));assert.ok(html.includes('display:table-header-group'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('position:fixed'));});
 test('receipt remains printable without invoice lookup data',()=>{const html=render(header,null,receipt);assert.ok(html.includes('RCP-1'));assert.ok(html.includes('This payment'));assert.ok(!html.includes('Balance due'));});
+test('receipt labels the patient identifier PRN and preserves its stored value', () => {
+  assert.match(render(header, detail, receipt), /PRN: <strong>MRN-002<\/strong>/);
+});

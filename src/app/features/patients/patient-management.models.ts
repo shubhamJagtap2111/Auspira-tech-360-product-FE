@@ -187,7 +187,7 @@ export interface PatientForm {
   nationalId: string;
   insuranceProvider: string;
   insuranceNumber: string;
-  statusCode: string;
+  statusName: string;
   createdDate: string | null;
   rowVersion: string | null;
 }
@@ -222,7 +222,6 @@ export interface UpsertPatientPayload {
   insuranceProvider: string | null;
   insuranceNumber: string | null;
   branchCode: string | null;
-  statusCode: string | null;
   rowVersion: string | null;
 }
 

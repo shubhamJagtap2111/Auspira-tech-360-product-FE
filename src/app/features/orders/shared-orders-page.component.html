@@ -9,7 +9,7 @@
     <section class="panel" aria-labelledby="place-order-heading">
       <div class="section-head"><div><h2 id="place-order-heading">Place an order</h2><p class="section-copy">{{ admissionId?'Use the inpatient medication workspace for prescribing, reconciliation and medication safety checks.':'Use the OPD prescription workflow for medication requests and medication safety checks.' }}</p></div></div>
       <div class="fields">
-        @if(!admissionId){<label class="field">Find patient<input class="ac-input" type="search" [(ngModel)]="search" (change)="findPatients()" placeholder="Name or MRN"></label>
+        @if(!admissionId){<label class="field">Find patient<input class="ac-input" type="search" [(ngModel)]="search" (change)="findPatients()" placeholder="Name or PRN"></label>
         <label class="field">Patient<ac-dropdown [(ngModel)]="patientId" (ngModelChange)="patientChanged()" [options]="patientOptions()" ariaLabel="Patient" placeholder="Choose patient" /></label>
         <label class="field">OPD encounter<ac-dropdown [(ngModel)]="consultationId" [options]="encounterOptions()" ariaLabel="OPD encounter" placeholder="Choose encounter" /></label>}@else{<p class="field-hint">Inpatient admission context is fixed for this request. <a routerLink="/inpatient-care" [queryParams]="{admissionId:admissionId}">Return to inpatient care</a></p>}
         <label class="field">Service<ac-dropdown [(ngModel)]="catalogueId" [options]="serviceOptions()" ariaLabel="Service" placeholder="Choose service" /></label>

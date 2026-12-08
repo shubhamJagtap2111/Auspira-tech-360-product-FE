@@ -133,7 +133,7 @@ type BillingDialog = 'charge-master' | 'charge' | 'invoice' | 'payment' | 'refun
 
           @case ('invoices') {
             <section class="toolbar panel">
-              <label class="search"><span class="material-symbols-rounded">search</span><input type="search" [(ngModel)]="invoiceSearch" (keyup.enter)="loadInvoices()" placeholder="Invoice, patient, or UHID..." /></label>
+              <label class="search"><span class="material-symbols-rounded">search</span><input type="search" [(ngModel)]="invoiceSearch" (keyup.enter)="loadInvoices()" placeholder="Invoice, patient, or PRN..." /></label>
               <select [(ngModel)]="invoiceStatusFilter"><option value="">All statuses</option>@for (status of invoiceStatuses; track status) { <option [value]="status">{{ statusLabel(status) }}</option> }</select>
               <select [(ngModel)]="invoiceTypeFilter"><option value="">All types</option>@for (type of invoiceTypes; track type) { <option [value]="type">{{ type }}</option> }</select>
               <button class="ac-btn ac-btn-secondary" type="button" (click)="loadInvoices()"><span class="material-symbols-rounded">filter_alt</span>Apply</button>
@@ -436,7 +436,7 @@ export class BillingPageComponent implements OnInit {
   protected titleCase(value: string): string { return value.toLowerCase().replace(/\b\w/g, x => x.toUpperCase()); }
   protected money(value: number): string { return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0)); }
   protected settingLabel(key: string): string { return this.titleCase(key.replaceAll('_', ' ')); }
-  protected exportOutstanding(): void { downloadCsv('billing-outstanding.csv', ['Invoice,Patient,UHID,Type,Total,Paid,Due,Age Days', ...this.outstanding().map(x => [x.invoiceNo, x.patientName, x.medicalRecordNo, x.invoiceType, x.total, x.paid, x.due, x.ageDays].map(csv).join(','))]); }
+  protected exportOutstanding(): void { downloadCsv('billing-outstanding.csv', ['Invoice,Patient,PRN,Type,Total,Paid,Due,Age Days', ...this.outstanding().map(x => [x.invoiceNo, x.patientName, x.medicalRecordNo, x.invoiceType, x.total, x.paid, x.due, x.ageDays].map(csv).join(','))]); }
   protected exportReport(): void { const model = this.report(); if (!model) return; downloadCsv(`billing-report-${model.from}-${model.to}.csv`, ['Module,Invoices,Gross,Discount,Tax,Net,Collected,Outstanding,Refund', ...model.rows.map(x => [x.module, x.invoiceCount, x.grossAmount, x.discountAmount, x.taxAmount, x.netAmount, x.collectedAmount, x.outstandingAmount, x.refundAmount].map(csv).join(','))]); }
   private fail(response: { message: string; errors?: unknown[] }, title: string): void { this.toast.error(title, getApiErrorMessage(response as never, 'Please check the details and try again.')); }
 }

@@ -62,6 +62,13 @@ export const routes: Routes = [
   profileActionRoute('profile/activity-logs', 'activity'),
   profileActionRoute('profile/change-password', 'password'),
   {
+    path: 'patients/register',
+    canActivate: [authGuard, permissionGuard],
+    data: { permission: 'Patients.Create', registrationWorkspace: true },
+    loadComponent: () =>
+      import('./features/patients/patient-list-page.component').then(m => m.PatientListPageComponent)
+  },
+  {
     path: 'patients/:patientGuid',
     canActivate: [authGuard, permissionGuard],
     data: { permission: 'Patients.View' },

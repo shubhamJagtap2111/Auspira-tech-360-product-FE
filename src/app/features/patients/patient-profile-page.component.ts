@@ -6,7 +6,8 @@ import { PrescriptionPreview, printablePrescriptionHtml, defaultPrescriptionPrin
 import { savedPatientPrescriptionPreview } from './patient-prescription-document';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { getApiErrorMessage } from '../../core/http/api-error-message';
 import { DialogFieldOption, DialogService } from '../../shared/ui/dialog/dialog.service';
 import { AcGridLoaderComponent } from '../../shared/ui/grid-loader/grid-loader.component';
@@ -16,11 +17,12 @@ import { PatientAllergy, PatientConnectedRecord, PatientProfile, PatientProfileO
 import { PatientAllergyRecord } from './patient-management.service';
 import { PatientManagementService } from './patient-management.service';
 
+type PatientProfileGroup = 'overview' | 'visits' | 'clinical' | 'details';
 type PatientProfileTab = 'overview' | 'personal' | 'medical' | 'allergies' | 'insurance' | 'documents' | 'appointments' | 'opd' | 'ipd' | 'prescriptions' | 'lab-results' | 'billing' | 'activity';
 
 @Component({
   standalone: true,
-  imports: [...AC_KPI_VISIBILITY, CommonModule, AcGridLoaderComponent, AcPageActionsComponent],
+  imports: [...AC_KPI_VISIBILITY, CommonModule, AcGridLoaderComponent, AcPageActionsComponent, RouterLink],
   template: `
     <section class="patient-profile">
       <ac-page-actions backLink="/patients" backLabel="Patient Registry" (refreshed)="reload()" />
@@ -30,30 +32,21 @@ type PatientProfileTab = 'overview' | 'personal' | 'medical' | 'allergies' | 'in
           <ac-grid-loader title="Loading patient profile..." message="Preparing Patient 360 timeline, clinical records, and billing context." [compact]="true" />
         </div>
       } @else if (patient(); as currentPatient) {
-        <section class="patient-summary-card ac-card">
-          <div class="hero-card">
-            <div class="hero-main">
-              <div class="patient-avatar" [style.background]="avatarColor(currentPatient.patientGuid)">{{ initials(currentPatient) }}</div>
-              <div>
-                <p class="ac-eyebrow">Patient 360</p>
-                <h1 class="ac-page-title">{{ currentPatient.fullName }}</h1>
-                <div class="hero-pills">
-                  <span class="pill strong"># {{ currentPatient.medicalRecordNo }}</span>
-                  <span class="pill">{{ displayAge(currentPatient.age) }}</span>
-                  <span class="pill">{{ currentPatient.genderName }}</span>
-                  <span class="pill">{{ currentPatient.bloodGroupName }}</span>
-                  <span class="pill">{{ currentPatient.mobileNo }}</span>
-                </div>
-              </div>
-            </div>
-            <div class="hero-status">
-              <span class="status-dot"></span>
-              <strong>{{ displayCareStatusName(currentPatient) }}</strong>
-              <small>Registered {{ formatDate(currentPatient.createdDate) }}</small>
+        <section class="chart-identity ac-card" aria-label="Patient identity">
+          <div class="chart-identity-copy">
+            <h1 class="ac-page-title">{{ currentPatient.fullName }}</h1>
+            <div class="chart-identifiers">
+              <strong>PRN {{ currentPatient.medicalRecordNo }}</strong>
+              <span>{{ currentPatient.dateOfBirth ? 'DOB ' + formatDate(currentPatient.dateOfBirth) : displayAge(currentPatient.age) }}</span>
+              <span class="ac-badge ac-badge-secondary">{{ displayCareStatusName(currentPatient) }}</span>
             </div>
           </div>
-
-          <div class="ac-kpi-page-actions"><ac-kpi-toggle /></div>
+          <div class="chart-actions">
+            <ac-kpi-toggle />
+            @if (primaryAction(currentPatient); as action) {
+              <a class="ac-btn ac-btn-primary" [routerLink]="action.path" [queryParams]="action.query">{{ action.label }}</a>
+            }
+          </div>
           <section acKpiRegion class="overview-grid summary-kpis ac-compact-kpis" tabindex="0" aria-label="Summary indicators" role="region">
             @for (card of overviewCards(); track card.label) {
               <article class="metric-card">
@@ -67,134 +60,81 @@ type PatientProfileTab = 'overview' | 'personal' | 'medical' | 'allergies' | 'in
           </section>
         </section>
 
-        <nav class="tab-bar ac-card" aria-label="Patient profile sections">
-          @for (tab of tabs; track tab.id) {
-            <button type="button" [class.active]="activeTab() === tab.id" (click)="activeTab.set(tab.id)">
-              <span class="material-symbols-rounded">{{ tab.icon }}</span>
-              {{ tab.label }}
+        <section class="chart-safety ac-card" [class.has-alert]="activeAllergies(currentPatient).length || currentPatient.knownAllergies" aria-label="Patient safety">
+          <div>
+            <strong>{{ criticalAlerts(currentPatient) ? 'Critical allergy alert' : 'Allergy information' }}</strong>
+            @if (activeAllergies(currentPatient).length) {
+              <p>{{ allergySummary(currentPatient) }}</p>
+            } @else if (!currentPatient.knownAllergies) {
+              <p>No active allergy information recorded.</p>
+            }
+            @if (currentPatient.knownAllergies) { <p>{{ currentPatient.knownAllergies }}</p> }
+          </div>
+          <button class="ac-btn ac-btn-secondary" type="button" (click)="selectTab('allergies')">Review allergies</button>
+        </section>
+
+        <nav class="chart-tabs ac-card" aria-label="Patient profile sections">
+          @for (group of groups; track group.id) {
+            <button class="ac-btn ac-btn-ghost" type="button" [attr.aria-pressed]="activeGroup() === group.id" (click)="selectTab(group.tab)">
+              {{ group.label }}
             </button>
           }
         </nav>
 
+        @if (activeGroup() !== 'overview') {
+          <nav class="chart-subtabs" aria-label="Sections in {{ groupTitle() }}">
+            @for (tab of sectionTabs(); track tab.id) {
+              <button class="ac-btn ac-btn-ghost" type="button" [attr.aria-pressed]="activeTab() === tab.id" (click)="selectTab(tab.id)">{{ tab.label }}</button>
+            }
+          </nav>
+        }
+
         <section class="tab-content ac-card">
+          @if (needsDetails(activeTab()) && !detailsLoaded()) {
+            @if (detailsError()) {
+              <p role="alert">{{ detailsError() }}</p>
+              <button class="ac-btn ac-btn-secondary" type="button" (click)="loadDetails()">Retry</button>
+            } @else {
+              <ac-grid-loader title="Loading records…" [compact]="true" />
+            }
+          } @else {
           @switch (activeTab()) {
             @case ('overview') {
-              <div class="split-layout">
-                <article class="overview-panel care-panel">
-                  <div class="panel-title">
-                    <span class="panel-icon material-symbols-rounded">clinical_notes</span>
-                    <div>
-                      <p class="ac-eyebrow">Patient snapshot</p>
-                      <h2>Care summary</h2>
-                    </div>
-                  </div>
-                  <div class="detail-grid overview-detail-grid">
-                    <span class="detail-tile"><small>PRN</small><strong>{{ currentPatient.medicalRecordNo }}</strong><em>Master record</em></span>
-                    <span class="detail-tile"><small>Current status</small><strong>{{ displayCareStatusName(currentPatient) }}</strong><em>Current care journey</em></span>
-                    <span class="detail-tile"><small>Date of birth</small><strong>{{ currentPatient.dateOfBirth ? formatDate(currentPatient.dateOfBirth) : '-' }}</strong><em>{{ displayAge(currentPatient.age) }}</em></span>
-                    <span class="detail-tile"><small>Address</small><strong>{{ currentPatient.address || '-' }}</strong><em>Registered address</em></span>
-                    <span class="detail-tile"><small>Emergency contact</small><strong>{{ emergencyContact(currentPatient) }}</strong><em>Patient support</em></span>
-                    <span class="detail-tile"><small>Last visit</small><strong>{{ formatDateTime(currentPatient.lastVisitDate) }}</strong><em>Clinical touchpoint</em></span>
-                    <span class="detail-tile"><small>Upcoming appointment</small><strong>{{ currentPatient.overview.upcomingAppointments }}</strong><em>Scheduled care</em></span>
-                    <span class="detail-tile"><small>Active admission</small><strong>{{ currentPatient.overview.activeAdmissions }}</strong><em>IPD status</em></span>
-                    <span class="detail-tile"><small>Critical alerts</small><strong>{{ criticalAlerts(currentPatient) }}</strong><em>Safety watch</em></span>
-                    <span class="detail-tile"><small>Outstanding</small><strong>{{ currency(currentPatient.billingSummary.outstandingBalance) }}</strong><em>Billing exposure</em></span>
-                  </div>
-                </article>
-                <article class="overview-panel flags-panel">
-                  <div class="panel-title">
-                    <span class="panel-icon warning-icon material-symbols-rounded">health_and_safety</span>
-                    <div>
-                      <p class="ac-eyebrow">Safety watch</p>
-                      <h2>Clinical flags</h2>
-                    </div>
-                  </div>
-
-                  <div class="safety-overview" [class.clear]="currentPatient.allergies.length === 0 && criticalAlerts(currentPatient) === 0">
-                    <span class="material-symbols-rounded">{{ currentPatient.allergies.length > 0 || criticalAlerts(currentPatient) > 0 ? 'warning' : 'verified_user' }}</span>
-                    <div>
-                      <strong>{{ currentPatient.allergies.length > 0 || criticalAlerts(currentPatient) > 0 ? 'Review before consultation' : 'No active safety alerts' }}</strong>
-                      <p>{{ currentPatient.allergies.length > 0 ? currentPatient.allergies.length + ' allergy record(s) need clinical attention.' : 'Allergy and safety watch is clear for this patient.' }}</p>
-                    </div>
-                    <small>{{ criticalAlerts(currentPatient) }} critical</small>
-                  </div>
-
-                  <div class="safety-metric-grid ac-compact-kpis" tabindex="0" aria-label="Summary indicators" role="region">
-                    <span>
-                      <small>Active allergies</small>
-                      <strong>{{ currentPatient.overview.activeAllergies }}</strong>
-                    </span>
-                    <span>
-                      <small>Critical flags</small>
-                      <strong>{{ criticalAlerts(currentPatient) }}</strong>
-                    </span>
-                    <span>
-                      <small>Blood group</small>
-                      <strong>{{ currentPatient.bloodGroupName || '-' }}</strong>
-                    </span>
-                    <span>
-                      <small>Outstanding</small>
-                      <strong>{{ currency(currentPatient.billingSummary.outstandingBalance) }}</strong>
-                    </span>
-                  </div>
-
-                  @if (currentPatient.allergies.length > 0) {
-                    <div class="flag-list">
-                      @for (allergy of currentPatient.allergies.slice(0, 4); track allergy.allergyGuid) {
-                        <article class="flag-card" [class.critical]="allergy.isCritical || allergy.severityCode === 'HIGH' || allergy.severityCode === 'SEVERE'">
-                          <span class="material-symbols-rounded">warning</span>
-                          <div>
-                            <strong>{{ allergy.allergen }}</strong>
-                            <p>{{ allergy.allergyType || 'Allergy' }} @if (allergy.reaction) { · {{ allergy.reaction }} }</p>
-                          </div>
-                          <small>{{ allergy.severityName || allergy.severityCode }}</small>
-                        </article>
-                      }
-                    </div>
+              <div class="chart-overview">
+                <article class="overview-panel">
+                  <h2>Current care</h2>
+                  @if (currentEncounter(currentPatient); as visit) {
+                    <strong>{{ visit.sourceModule }} · {{ visit.title }}</strong>
+                    <p>{{ formatDateTime(visit.eventDate) }} · {{ visit.statusCode.replaceAll('_', ' ') | titlecase }}</p>
+                  } @else if (nextAppointment(currentPatient); as appointment) {
+                    <strong>Next appointment · {{ appointment.title }}</strong>
+                    <p>{{ formatDateTime(appointment.eventDate) }}</p>
                   } @else {
-                    <div class="flag-empty">
-                      <span class="material-symbols-rounded">verified_user</span>
-                      <div>
-                        <strong>Clear for routine workflow</strong>
-                        <p class="muted">No allergy records captured. Add one if the patient reports medicine, food, or material sensitivity.</p>
-                      </div>
-                    </div>
+                    <p>No open visit or upcoming appointment.</p>
                   }
-
-                  <div class="safety-actions">
-                    <button type="button" class="ac-btn ac-btn-primary" (click)="activeTab.set('allergies')">
-                      <span class="material-symbols-rounded">add</span>
-                      Manage Allergies
-                    </button>
-                    <button type="button" class="ac-btn ac-btn-secondary" (click)="activeTab.set('medical')">
-                      <span class="material-symbols-rounded">medical_information</span>
-                      Medical Profile
-                    </button>
-                    <button type="button" class="ac-btn ac-btn-secondary" (click)="activeTab.set('billing')">
-                      <span class="material-symbols-rounded">payments</span>
-                      Billing
-                    </button>
-                  </div>
-
-                  <div class="touchpoint-strip">
-                    <span>
-                      <small>Last visit</small>
-                      <strong>{{ formatDateTime(currentPatient.lastVisitDate) }}</strong>
-                    </span>
-                    <span>
-                      <small>Upcoming</small>
-                      <strong>{{ currentPatient.overview.upcomingAppointments }}</strong>
-                    </span>
-                    <span>
-                      <small>Documents</small>
-                      <strong>{{ currentPatient.overview.documents }}</strong>
-                    </span>
-                  </div>
+                  <button class="ac-btn ac-btn-secondary" type="button" (click)="selectTab('appointments')">See visits</button>
+                </article>
+                <article class="overview-panel">
+                  <h2>Recent activity</h2>
+                  @for (record of recentCare(currentPatient); track record.recordGuid) {
+                    <div class="chart-activity">
+                      <strong>{{ record.recordType }} · {{ record.title }}</strong>
+                      <span>{{ formatDateTime(record.eventDate) }}</span>
+                    </div>
+                  } @empty {
+                    <p>No visits or appointments recorded.</p>
+                  }
+                  <button class="ac-btn ac-btn-secondary" type="button" (click)="selectTab('activity')">View timeline</button>
                 </article>
               </div>
             }
             @case ('personal') {
               <div class="stacked-section">
+                @if (canEditPatient()) {
+                  <div class="chart-actions">
+                    <a class="ac-btn ac-btn-primary" [routerLink]="['/patients']" [queryParams]="{action: 'edit', patientGuid: currentPatient.patientGuid}">Complete profile</a>
+                  </div>
+                }
                 <div class="detail-grid overview-detail-grid">
                   <span class="detail-tile"><small>Name</small><strong>{{ currentPatient.fullName }}</strong><em>Permanent patient identity</em></span>
                   <span class="detail-tile"><small>Mobile</small><strong>{{ currentPatient.mobileNo }}</strong><em>Primary contact</em></span>
@@ -442,6 +382,7 @@ type PatientProfileTab = 'overview' | 'personal' | 'medical' | 'allergies' | 'in
               </section>
             }
           }
+          }
         </section>
       } @else {
         <div class="profile-loader ac-card">Patient profile is not available.</div>
@@ -481,6 +422,28 @@ type PatientProfileTab = 'overview' | 'personal' | 'medical' | 'allergies' | 'in
     </section>
   `,
   styles: `
+    .chart-identity, .chart-safety { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+    .chart-identity-copy { min-width: 0; overflow-wrap: anywhere; }
+    .chart-identifiers, .chart-actions, .chart-subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .chart-identifiers { color: var(--ac-muted); margin-top: 4px; }
+    .chart-identifiers strong { color: var(--ac-text); }
+    .chart-safety { border-inline-start: 3px solid var(--ac-border); }
+    .chart-safety.has-alert { border-inline-start-color: var(--ac-warning-text); }
+    .chart-safety > div { min-width: 0; flex: 1 1 230px; overflow-wrap: anywhere; }
+    .chart-safety p, .chart-overview p { margin: 4px 0 8px; color: var(--ac-muted); }
+    .chart-tabs { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 4px; padding: 4px; }
+    .chart-tabs button { justify-content: center; text-align: center; min-width: 0; }
+    .chart-tabs button[aria-pressed='true'], .chart-subtabs button[aria-pressed='true'] { background: var(--ac-primary-light); color: var(--ac-primary); }
+    .chart-overview { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+    .chart-overview h2 { font-size: 16px; margin: 0 0 12px; }
+    .chart-activity { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; border-bottom: 1px solid var(--ac-border); padding: 8px 0; }
+    .chart-activity span { color: var(--ac-muted); }
+    .chart-overview .ac-btn { margin-top: 12px; }
+    @media (max-width: 767px) {
+      .chart-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .chart-tabs button, .chart-subtabs button, .chart-actions a, .chart-safety button { min-height: 44px; }
+      .chart-overview { grid-template-columns: minmax(0,1fr); }
+    }
     .canonical-prescription-preview { display: block; width: 100%; min-height: 65vh; border: 0; background: white; }
     :host { display: block; height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
     .patient-profile { width: 100%; max-width: 100%; height: 100%; min-height: 0; min-width: 0; overflow: auto; overflow-x: hidden; display: grid; grid-auto-rows: max-content; align-content: start; gap: 16px; padding-bottom: 8px; }
@@ -2005,29 +1968,45 @@ export class PatientProfilePageComponent implements OnInit {
     { label: 'High', value: 'HIGH' },
     { label: 'Severe', value: 'SEVERE' }
   ];
-  protected readonly tabs: { id: PatientProfileTab; label: string; icon: string }[] = [
-    { id: 'overview', label: 'Overview', icon: 'dashboard' },
-    { id: 'personal', label: 'Personal & Contacts', icon: 'contact_phone' },
-    { id: 'medical', label: 'Medical Profile', icon: 'clinical_notes' },
-    { id: 'allergies', label: 'Allergies', icon: 'emergency_home' },
-    { id: 'insurance', label: 'Insurance', icon: 'health_and_safety' },
-    { id: 'documents', label: 'Documents', icon: 'folder' },
-    { id: 'appointments', label: 'Appointments', icon: 'event' },
-    { id: 'opd', label: 'OPD History', icon: 'stethoscope' },
-    { id: 'ipd', label: 'IPD History', icon: 'bed' },
-    { id: 'prescriptions', label: 'Prescriptions', icon: 'prescriptions' },
-    { id: 'lab-results', label: 'Lab Reports', icon: 'biotech' },
-    { id: 'billing', label: 'Billing', icon: 'payments' },
-    { id: 'activity', label: 'Activity', icon: 'timeline' }
+  protected readonly groups: { id: PatientProfileGroup; label: string; tab: PatientProfileTab }[] = [
+    { id: 'overview', label: 'Overview', tab: 'overview' },
+    { id: 'visits', label: 'Visits', tab: 'appointments' },
+    { id: 'clinical', label: 'Clinical', tab: 'medical' },
+    { id: 'details', label: 'Details & documents', tab: 'personal' }
   ];
+
+  protected readonly tabs: { id: PatientProfileTab; label: string; group: PatientProfileGroup }[] = [
+    { id: 'overview', label: 'Overview', group: 'overview' },
+    { id: 'appointments', label: 'Appointments', group: 'visits' },
+    { id: 'opd', label: 'OPD visits', group: 'visits' },
+    { id: 'ipd', label: 'Admissions', group: 'visits' },
+    { id: 'activity', label: 'Timeline', group: 'visits' },
+    { id: 'medical', label: 'Medical history', group: 'clinical' },
+    { id: 'allergies', label: 'Allergies', group: 'clinical' },
+    { id: 'prescriptions', label: 'Prescriptions', group: 'clinical' },
+    { id: 'lab-results', label: 'Lab results', group: 'clinical' },
+    { id: 'personal', label: 'Personal & contacts', group: 'details' },
+    { id: 'insurance', label: 'Insurance', group: 'details' },
+    { id: 'documents', label: 'Documents', group: 'details' },
+    { id: 'billing', label: 'Billing', group: 'details' }
+  ];
+
+  protected readonly activeGroup = computed(() => this.tabs.find(tab => tab.id === this.activeTab())?.group ?? 'overview');
+  protected readonly groupTitle = computed(() => this.groups.find(group => group.id === this.activeGroup())?.label ?? 'Overview');
+  protected readonly sectionTabs = computed(() => this.tabs.filter(tab => tab.group === this.activeGroup()));
+  protected readonly detailsLoaded = signal(false);
+  protected readonly detailsError = signal('');
+  private detailsLoading = false;
+  private profileRevision = 0;
+  private readonly auth = inject(AuthStore);
 
   protected readonly overviewCards = computed(() => {
     const overview = this.patient()?.overview;
     return [
-      { label: 'Appointments', value: overview?.totalAppointments ?? 0, icon: 'event_available', color: '#2563eb' },
-      { label: 'Visits', value: overview?.totalVisits ?? 0, icon: 'clinical_notes', color: '#0ea5e9' },
-      { label: 'Allergies', value: overview?.activeAllergies ?? 0, icon: 'warning', color: '#f97316' },
-      { label: 'Outstanding', value: this.currency(overview?.outstandingBalance ?? 0), icon: 'receipt_long', color: '#7c3aed' }
+      { label: 'Appointments', value: overview?.totalAppointments ?? 0, icon: 'event_available', color: 'var(--ac-primary)' },
+      { label: 'Visits', value: overview?.totalVisits ?? 0, icon: 'clinical_notes', color: 'var(--ac-secondary)' },
+      { label: 'Allergies', value: overview?.activeAllergies ?? 0, icon: 'warning', color: 'var(--ac-warning-text)' },
+      { label: 'Active admissions', value: overview?.activeAdmissions ?? 0, icon: 'bed', color: 'var(--ac-secondary)' }
     ];
   });
 
@@ -2047,9 +2026,14 @@ export class PatientProfilePageComponent implements OnInit {
       return;
     }
 
+    const revision = ++this.profileRevision;
+    this.detailsLoaded.set(false);
+    this.detailsLoading = false;
+    this.detailsError.set('');
     this.loading.set(true);
     try {
-      const response = await this.service.get(patientGuid);
+      const response = await this.service.get(patientGuid, 'summary');
+      if (revision !== this.profileRevision) return;
       if (!response.success || !response.data) {
         this.toast.error('Unable to load patient profile', getApiErrorMessage(response, 'Patient API failed'));
         this.patient.set(null);
@@ -2057,9 +2041,106 @@ export class PatientProfilePageComponent implements OnInit {
       }
 
       this.patient.set(response.data);
+      if (needsProfileDetails(this.activeTab())) void this.loadDetails();
+    } catch {
+      if (revision !== this.profileRevision) return;
+      this.patient.set(null);
+      this.toast.error('Unable to load patient profile', 'Refresh to try again.');
     } finally {
-      this.loading.set(false);
+      if (revision === this.profileRevision) this.loading.set(false);
     }
+  }
+
+  protected selectTab(tab: PatientProfileTab): void {
+    this.activeTab.set(tab);
+    if (this.needsDetails(tab)) void this.loadDetails();
+  }
+
+  protected needsDetails(tab: PatientProfileTab): boolean {
+    return needsProfileDetails(tab);
+  }
+
+  protected async loadDetails(): Promise<void> {
+    const current = this.patient();
+    if (!current || this.detailsLoaded() || this.detailsLoading) return;
+    const revision = this.profileRevision;
+    this.detailsError.set('');
+    this.detailsLoading = true;
+    try {
+      const response = await this.service.get(current.patientGuid);
+      if (revision !== this.profileRevision) return;
+      if (!response.success || !response.data) {
+        this.detailsError.set('Unable to load these records.');
+        return;
+      }
+      const latest = this.patient();
+      const details = response.data;
+      this.patient.set({
+        ...details,
+        allergies: latest?.allergies ?? details.allergies,
+        overview: { ...details.overview, activeAllergies: latest?.overview.activeAllergies ?? details.overview.activeAllergies }
+      });
+      this.detailsLoaded.set(true);
+    } catch {
+      if (revision === this.profileRevision) this.detailsError.set('Unable to load these records.');
+    } finally {
+      if (revision === this.profileRevision) this.detailsLoading = false;
+    }
+  }
+
+  protected currentEncounter(patient: PatientProfile): PatientConnectedRecord | undefined {
+    const current = patient.visits.filter(visit =>
+      visit.recordType === 'Admission'
+        ? ['ADMITTED', 'ACTIVE', 'IN_PROGRESS', 'TRANSFER_PENDING', 'DISCHARGE_INITIATED'].includes(visit.statusCode.toUpperCase())
+        : !['COMPLETED', 'DONE', 'CLOSED', 'CANCELLED'].includes(visit.statusCode.toUpperCase()));
+    return current.find(visit => visit.recordType === 'Admission') ?? current[0];
+  }
+
+  protected nextAppointment(patient: PatientProfile): PatientConnectedRecord | undefined {
+    return patient.appointments
+      .filter(item => new Date(item.eventDate).getTime() >= Date.now() &&
+        ['BOOKED', 'SCHEDULED', 'CONFIRMED'].includes(item.statusCode.toUpperCase()))
+      .sort((left, right) => new Date(left.eventDate).getTime() - new Date(right.eventDate).getTime())[0];
+  }
+
+  protected recentCare(patient: PatientProfile): PatientConnectedRecord[] {
+    return [...patient.appointments, ...patient.visits]
+      .filter(item => new Date(item.eventDate).getTime() <= Date.now())
+      .sort((left, right) => new Date(right.eventDate).getTime() - new Date(left.eventDate).getTime())
+      .slice(0, 4);
+  }
+
+  protected canEditPatient(): boolean {
+    return this.auth.hasPermission('Patients.Edit');
+  }
+
+  protected primaryAction(patient: PatientProfile): { label: string; path: string[]; query: Record<string, string> } | null {
+    const current = this.currentEncounter(patient);
+    if (current?.recordType === 'Admission' && this.auth.hasPermission('InpatientCare.View')) {
+      return { label: 'Open current admission', path: ['/inpatient-care'], query: { admissionId: current.recordGuid } };
+    }
+    const roles = this.auth.session()?.roleCodes ?? this.auth.profile()?.roleCodes ?? [];
+    if (current?.recordType === 'Consultation' && roles.some(role => ['DOCTOR', 'HOSPITAL_ADMIN', 'SUPER_ADMIN'].includes(role))) {
+      return { label: 'Open current visit', path: ['/opd'], query: { consultationId: current.recordGuid } };
+    }
+    if (!current && this.auth.hasPermission('Appointments.View') && this.auth.hasPermission('Appointments.Edit')) {
+      return { label: 'Check in to OPD', path: ['/appointments'], query: { action: 'check-in', patientGuid: patient.patientGuid } };
+    }
+    return this.canEditPatient()
+      ? { label: 'Complete profile', path: ['/patients'], query: { action: 'edit', patientGuid: patient.patientGuid } }
+      : null;
+  }
+
+  protected activeAllergies(patient: PatientProfile): PatientAllergy[] {
+    return patient.allergies.filter(allergy => allergy.statusCode.toUpperCase() === 'ACTIVE');
+  }
+
+  protected allergySummary(patient: PatientProfile): string {
+    const active = this.activeAllergies(patient);
+    const critical = active.filter(allergy => allergy.isCritical || ['HIGH', 'SEVERE'].includes(allergy.severityCode));
+    const remaining = active.filter(allergy => !critical.includes(allergy));
+    const names = [...critical, ...remaining].slice(0, 4).map(allergy => allergy.allergen);
+    return names.join(', ') + (active.length > names.length ? ' and ' + (active.length - names.length) + ' more' : '');
   }
 
   protected initials(patient: PatientProfile): string {
@@ -2194,7 +2275,7 @@ export class PatientProfilePageComponent implements OnInit {
   }
 
   protected criticalAlerts(patient: PatientProfile): number {
-    return patient.allergies.filter(allergy => allergy.isCritical || ['HIGH', 'SEVERE'].includes(allergy.severityCode)).length;
+    return this.activeAllergies(patient).filter(allergy => allergy.isCritical || ['HIGH', 'SEVERE'].includes(allergy.severityCode)).length;
   }
 
   private async sharePrescriptionPreview(prescription: PatientPrescriptionPreview): Promise<void> {
@@ -2418,6 +2499,10 @@ export class PatientProfilePageComponent implements OnInit {
   }
 }
 
+function needsProfileDetails(tab: PatientProfileTab): boolean {
+  return ['personal', 'insurance', 'documents', 'prescriptions', 'lab-results', 'billing', 'activity'].includes(tab);
+}
+
 interface PatientPrescriptionPreview {
   document?: PrescriptionPreview;
   prescriptionNo: string;
@@ -2622,7 +2707,7 @@ function patientPrescriptionPlainText(prescription: PatientPrescriptionPreview):
     'Care360 Medication Prescription',
     `Prescription No: ${prescription.prescriptionNo}`,
     `Patient: ${prescription.patientName}`,
-    `MRN: ${prescription.mrn}`,
+    `PRN: ${prescription.mrn}`,
     `Doctor: ${prescription.doctor}`,
     `Date: ${prescription.date}`,
     `Status: ${prescription.status}`,
