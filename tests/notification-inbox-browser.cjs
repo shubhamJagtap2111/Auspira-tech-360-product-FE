@@ -1,7 +1,8 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const root=path.resolve('dist/auspira-care360-web/browser');
-const permissions=[...fs.readFileSync('src/app/app.routes.ts','utf8').matchAll(/permission: '([^']+)'/g)].map(m=>m[1]);
+// Exercise the inbox as a user without Emergency access.
+const permissions=[...fs.readFileSync('src/app/app.routes.ts','utf8').matchAll(/permission: '([^']+)'/g)].map(m=>m[1]).filter(code=>code!=='Emergency.View');
 const session={userId:'inbox-test',fullName:'Hospital Administrator',email:'inbox@example.test',accessToken:'fixture',refreshToken:'fixture',accessTokenExpiresAt:'2099-01-01T00:00:00Z',permissions,roleCodes:['HOSPITAL_ADMIN'],menuItems:[],hospitalName:'Auspira City Hospital',tenantCode:'inbox-fixture'};
 const branches=['MAIN','SECOND'].map((code,i)=>({branchCode:code,branchName:i?'Second Hospital':'Main Hospital',branchGuid:`00000000-0000-0000-0000-00000000000${i+1}`,isActive:true,isDefault:!i}));
 const output=path.resolve('artifacts/notification-inbox');fs.mkdirSync(output,{recursive:true});

@@ -171,7 +171,6 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/ipd/ipd-page.component').then(m => m.IpdPageComponent)
   },
-  { path: 'emergency', redirectTo: '', pathMatch: 'full' },
   {
     path: 'laboratory',
     canActivate: [authGuard, permissionGuard],
@@ -191,7 +190,12 @@ export const routes: Routes = [
   {path:'stores',canActivate:[authGuard,permissionGuard],data:{permission:'Stores.View'},loadComponent:()=>import('./features/stores/stores-workspace.component').then(m=>m.StoresWorkspaceComponent)},
   {path:'operation-theatre',canActivate:[authGuard,permissionGuard],data:{permission:'OT.View'},loadComponent:()=>import('./features/surgical/surgical-workspace.component').then(m=>m.SurgicalWorkspaceComponent)},
   {path:'radiology',canActivate:[authGuard,permissionGuard],data:{permission:'Radiology.View',mode:'radiology'},loadComponent:()=>import('./features/phase-five/phase-five-workspace.component').then(m=>m.PhaseFiveWorkspaceComponent)},
-  {path:'emergency',canActivate:[authGuard,permissionGuard],data:{permission:'Emergency.View',mode:'emergency'},loadComponent:()=>import('./features/phase-five/phase-five-workspace.component').then(m=>m.PhaseFiveWorkspaceComponent)},
+  {
+    path: 'emergency',
+    canActivate: [authGuard, permissionGuard],
+    data: { permission: 'Emergency.View', mode: 'emergency' },
+    loadComponent: () => import('./features/phase-five/phase-five-workspace.component').then(m => m.PhaseFiveWorkspaceComponent)
+  },
   {path:'revenue',canActivate:[authGuard,permissionGuard],data:{permission:'Billing.View',mode:'revenue'},loadComponent:()=>import('./features/phase-four/phase-four-workspace.component').then(m=>m.PhaseFourWorkspaceComponent)},
   {path:'laboratory-operations',canActivate:[authGuard,permissionGuard],data:{permission:'InpatientCare.View',mode:'laboratory'},loadComponent:()=>import('./features/phase-four/phase-four-workspace.component').then(m=>m.PhaseFourWorkspaceComponent)},
   {
